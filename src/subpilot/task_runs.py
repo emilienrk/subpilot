@@ -49,10 +49,9 @@ class TaskRuns:
 
     async def run(self, task: Task) -> None:
         """Run a task once. The user hears of every failure."""
-        agent = "installed CLIs" if task.id == UPDATES else task.backend or self._state.active_backend
-        self.scheduler.begin(task, agent)
         try:
             if task.builtin:
+                self.scheduler.begin(task, "installed CLIs" if task.id == UPDATES else self._state.active_backend)
                 outcome = await self._builtins[task.id]()
                 if outcome is None:
                     task.last_result = "check completed"
@@ -70,9 +69,19 @@ class TaskRuns:
 
     async def _run_prompt(self, task: Task) -> None:
         prompt = prompts.TASK.format(name=task.name, schedule=task.schedule, prompt=task.prompt)
-        answer = await self._engine.background(prompt, "task", f"[task {task.name}] {task.prompt}", task.last_agent,
-                                               topic=task.topic)
+        def started(agent: str) -> None:
+            if task.last_result != "running" or agent != task.last_agent:
+                self.scheduler.begin(task, agent)
+
+        try:
+            answer = await self._engine.background(prompt, "task", f"[task {task.name}] {task.prompt}", task.backend,
+                                                   topic=task.topic, on_start=started)
+        except Exception:
+            if task.last_result != "running":
+                started(task.backend or self._state.active_backend)
+            raise
         turn = answer.turn
+        started(turn.backend.name)
         task.last_agent = turn.backend.name
         task.last_result = "succeeded" if turn.ok else "stopped" if turn.stopped else "failed"
         if turn.ok and turn.text.strip() == SILENT:

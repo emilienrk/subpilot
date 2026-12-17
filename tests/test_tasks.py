@@ -198,6 +198,25 @@ async def test_tasks_command(bot: Harness) -> None:
     await bot.shows("Task deleted: Job")
 
 
+async def test_waiting_task_catches_up_after_restart(bot: Harness) -> None:
+    bot.mode("claude", "slow")
+    await bot.start()
+    first = add(bot, "SAY first")
+    second = add(bot, "SAY second")
+    first.next_run = second.next_run = PAST
+    bot.daemon.scheduler._save()
+    await bot.until(bot.calls)
+    assert len(bot.daemon.scheduler._running) == 2
+    await bot.stop()
+    bot.mode("claude", "ok")
+    await bot.start()
+    await bot.shows("was interrupted")
+    await bot.shows("second")
+    assert len(bot.calls()) == 2 and bot.telegram.labels().count("Run again") == 1
+    assert bot.daemon.scheduler.get(first.id).last_result == "interrupted"
+    assert bot.daemon.scheduler.get(second.id).last_result == "succeeded"
+
+
 async def test_blocked_interruption_card_does_not_delay_other_tasks(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     from subpilot.task_runs import TaskRuns
 

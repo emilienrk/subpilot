@@ -424,11 +424,14 @@ class Engine:
         await self._telegram.react(message.message_id, None)
 
     async def background(self, prompt: str, kind: str, recorded: str, backend: str | None = None,
-                         topic: int = 0, replace_if_exhausted: bool = True) -> BackgroundAnswer:
+                         topic: int = 0, replace_if_exhausted: bool = True,
+                         on_start: Callable[[str], None] | None = None) -> BackgroundAnswer:
         """Run in a fresh conversation, with at most one explicit fallback for tasks and webhooks."""
         async def attempt(name: str, model: str | None) -> Turn:
             await asyncio.to_thread(self._workspace.prepare)
             turn = self._turn(self.backends[name], topic, lambda: prompt, model)
+            if on_start:
+                turn.on_ready = lambda: on_start(name)
             await self._execute(turn)
             return turn
 
