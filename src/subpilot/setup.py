@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .backends import create
+from .backends import Backend, create
 from .config import load, load_env
 from .files import write_atomic
 from .paths import Paths
@@ -53,20 +53,52 @@ async def setup(paths: Paths) -> int:
     write_atomic(paths.env, "".join(f"{key}={value}\n" for key, value in secrets.items()), 0o600)
     config = load(paths)
     backends = create(config, paths)
-    installed = [name for name, backend in backends.items() if backend.find_binary()]
-    if not paths.config.exists():
-        default = f"default_backend: {installed[0]}\n" if installed else ""
-        write_atomic(paths.config, _CONFIG + default)
     Workspace(paths, config).prepare()
     reachable = await _greet(config.token, config.user_id)
-    print("\nAgents:")
-    for backend in backends.values():
-        version = await backend.version() if backend.find_binary() else ""
-        problem = await backend.login_problem() if version else "not found"
-        print(" ".join(part for part in (" ", "✗" if problem else "✓", backend.label, version, problem) if part))
+    usable = await _install_agents(list(backends.values()))
+    if not paths.config.exists():
+        default = _choose_default(usable)
+        write_atomic(paths.config, _CONFIG + (f"default_backend: {default}\n" if default else ""))
     print("\nNext: `subpilot run` to try it, then `subpilot service` to keep it running." if reachable else
           "\nRun `subpilot setup` again once Telegram works.")
     return 0 if reachable else 1
+
+
+async def _install_agents(agents: list[Backend]) -> dict[Backend, str]:
+    """Show the agents, and offer to install the missing ones. The usable ones, with their login problem or ""."""
+    while True:
+        print("\nAgents:")
+        usable, missing = {}, {}
+        for number, agent in enumerate(agents, 1):
+            if problem := await agent.version_problem():
+                missing[str(number)] = agent
+            else:
+                problem = usable[agent] = await agent.login_problem()
+            print(f"  {number}. {agent.label}: {problem or 'ready'}")
+        if not missing or not sys.stdin.isatty():
+            return usable
+        chosen = input(f"\nInstall some now? Numbers among {' '.join(missing)}, or Enter to go on: ").split()
+        if not chosen:
+            return usable
+        for agent in (missing[number] for number in chosen if number in missing):
+            print(f"\n→ Installing {agent.label}")
+            script = f"set -o pipefail; curl -fsSL {agent.installer} | CODEX_NON_INTERACTIVE=1 bash"
+            if subprocess.run(["bash", "-c", script], stdin=subprocess.DEVNULL, check=False).returncode:
+                print(f"✗ {agent.label} was not installed")
+
+
+def _choose_default(usable: dict[Backend, str]) -> str:
+    """The agent that answers at first. Proposes one that is signed in."""
+    if not usable:
+        return ""
+    proposed = next((agent for agent, problem in usable.items() if not problem), next(iter(usable)))
+    if len(usable) == 1 or not sys.stdin.isatty():
+        return proposed.name
+    names = [agent.name for agent in usable]
+    question = f"\nWhich agent answers first? {', '.join(names)} [{proposed.name}]: "
+    while (answer := input(question).strip() or proposed.name) not in names:
+        pass
+    return answer
 
 
 def _ask_secrets(secrets: dict[str, str]) -> bool:

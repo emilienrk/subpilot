@@ -1,5 +1,6 @@
 """Pure parts: configuration, cron, Markdown, setup and the service file."""
 
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -158,6 +159,39 @@ async def test_setup_asks_nothing_when_the_environment_answers(tmp_path: Path, m
     assert await setup.setup(Paths(tmp_path / "home")) == 0
     assert load(Paths(tmp_path / "home")).default_backend == "codex"
     assert load_env(tmp_path / "home/.env")["TELEGRAM_ALLOWED_USER_ID"] == "4242"
+
+
+async def test_setup_installs_agents_and_asks_which_one_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def call(self: Telegram, method: str, **params: object) -> dict[str, object]:
+        return {"username": "test_bot", "message_id": 1}
+
+    def add(name: str, script: str) -> None:
+        file = tmp_path / ".local/bin" / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"#!/bin/sh\n{script}\n")
+        file.chmod(0o700)
+
+    def install(command: list[str], **options: object) -> subprocess.CompletedProcess[bytes]:
+        installed.append(command[-1])
+        add("codex", "echo 'codex 1.0'")
+        return subprocess.CompletedProcess(command, 0)
+
+    installed: list[str] = []
+    questions: list[str] = []
+    answers = iter(["4 1 9", "", "nothing", "claude"])
+    monkeypatch.setattr("builtins.input", lambda question: (questions.append(question), next(answers))[1])
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(subprocess, "run", install)
+    monkeypatch.setattr(Telegram, "call", call)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:TEST-token")
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USER_ID", "4242")
+    add("claude", "echo '2.0 {}'")  # not signed in
+    assert await setup.setup(Paths(tmp_path / "home")) == 0
+    assert len(installed) == 1 and "https://chatgpt.com/codex/install.sh" in installed[0]
+    assert "Numbers among 2 3 4" in questions[0] and questions[-1].endswith("claude, codex [codex]: ")
+    assert load(Paths(tmp_path / "home")).default_backend == "claude"
 
 
 def test_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

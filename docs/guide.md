@@ -20,11 +20,13 @@ adduser subpilot
 machinectl shell subpilot@      # or connect with SSH: `su` is not enough for systemd user services
 ```
 
-Install the CLIs and subpilot from that account. The agents can do everything that it can do, without asking.
+Install subpilot from that account. The agents can do everything that it can do, without asking.
 
 ## Agents and conversations
 
-The first installed CLI becomes the default: Claude, Antigravity, opencode, then Codex. `/backend` switches at any time.
+The installer offers the agents that are missing, and asks which one answers first. `/backend` switches at any time, `/login` shows
+the agents that are not signed in, and `/model` lists the models that the agent offers now. Run `subpilot setup` again to install
+another agent.
 
 - A conversation is shared by all the agents. The one you switch to receives the messages that it missed, without a summary. When
   they are too long, it gets the latest ones and a file with the whole conversation.
