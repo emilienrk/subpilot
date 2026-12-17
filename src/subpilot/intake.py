@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .state import Message
+from .state import Message, State
 from .telegram import Telegram, TelegramError
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,8 @@ _FILES = ("document", "video", "animation", "audio", "video_note", "sticker")
 
 class Intake:
     def __init__(self, telegram: Telegram, user_id: int, inbox: Path, on_message: Callable[[Message], Awaitable[None]],
-                 on_press: Callable[[str], Awaitable[None]]) -> None:
+                 on_press: Callable[[str], Awaitable[None]], state: State) -> None:
+        self._state = state
         self._telegram = telegram
         self._user_id = user_id
         self._inbox = inbox
@@ -31,15 +32,28 @@ class Intake:
         self._tasks: set[asyncio.Task[None]] = set()
         self._in_order = asyncio.Lock()
 
-    async def handle(self, update: dict[str, Any]) -> None:
-        """Start handling one update. Anything that does not come from the user's private chat is ignored."""
+    def accept(self, update: dict[str, Any]) -> dict[str, Any] | None:
+        """Only private messages from the owner enter durable storage."""
         if press := update.get("callback_query"):
             if self._allowed(press.get("from"), (press.get("message") or {}).get("chat")):
                 self._spawn(self._press(press))
-            return
+            return None
         raw = update.get("message")
-        if not raw or not self._allowed(raw.get("from"), raw.get("chat")):
-            return
+        return raw if isinstance(raw, dict) and self._allowed(raw.get("from"), raw.get("chat")) else None
+
+    def recover(self) -> None:
+        # Mark the replay before dispatch so a crashing update cannot cause a restart loop.
+        for raw in list(self._state.incoming):
+            if raw.get("_replayed"):
+                logger.error("skipping repeatedly interrupted message %s", raw["message_id"])
+                self._state.incoming.remove(raw)
+            else:
+                raw["_replayed"] = True
+        self._state.save()
+        for raw in self._state.incoming:
+            self.receive(raw)
+
+    def receive(self, raw: dict[str, Any]) -> None:
         album = raw.get("media_group_id")
         if album is None:
             self._spawn(self._receive([raw]))
@@ -58,6 +72,11 @@ class Intake:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    async def shutdown(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
     async def _press(self, press: dict[str, Any]) -> None:
         await self._telegram.answer_callback(press["id"])
         await self._on_press(str(press.get("data") or ""))
@@ -72,16 +91,18 @@ class Intake:
             # /stop must not wait behind a long download.
             if str(parts[0].get("text") or "").startswith("/stop"):
                 await self._on_message(await self._convert(parts))
-                return
-            async with self._in_order:
-                message = await self._convert(parts)
-                if message.text or message.files or message.voices:
-                    await self._on_message(message)
-                else:
-                    await self._telegram.send(topic, "⚠️ I cannot read this kind of message.", message.message_id)
+            else:
+                async with self._in_order:
+                    message = await self._convert(parts)
+                    if message.text or message.files or message.voices:
+                        await self._on_message(message)
+                    else:
+                        await self._telegram.send(topic, "⚠️ I cannot read this kind of message.", message.message_id)
         except Exception as error:
             logger.exception("message not handled")
             await self._telegram.send(topic, f"❌ {error}", parts[0].get("message_id"))
+        self._state.received(parts[0]["message_id"])
+        self._state.save()
 
     async def _convert(self, parts: list[dict[str, Any]]) -> Message:
         first = parts[0]

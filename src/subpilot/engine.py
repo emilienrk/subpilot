@@ -93,6 +93,8 @@ class Engine:
                 if not conversation.title:
                     conversation.title = " ".join(message.text.split())[:60] or "Attachment"
         self.queue += messages
+        for message in messages:
+            self._state.received(message.message_id)
         self._save_pending()
         if self._start_worker():
             return

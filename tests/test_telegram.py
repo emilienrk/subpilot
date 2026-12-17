@@ -5,11 +5,36 @@ from pathlib import Path
 
 import pytest
 
-from subpilot import buttons, delivery, voice
+from subpilot import buttons, delivery, intake, voice
 from subpilot.telegram import TelegramError
 
 from .conftest import Harness
 from .fake_telegram import TOKEN
+
+
+@pytest.mark.parametrize("album", [False, True])
+async def test_restart_before_incoming_is_queued(bot: Harness, monkeypatch: pytest.MonkeyPatch, album: bool) -> None:
+    await bot.start()
+    monkeypatch.setattr(intake, "ALBUM_WAIT_S", 10)
+    await bot.daemon.intake._in_order.acquire()
+    if album:
+        for content in (b"one", b"two"):
+            bot.telegram.say(media_group_id="a", photo=[bot.telegram.file(content)])
+    else:
+        bot.telegram.say("hello")
+    await bot.until(lambda: bot.daemon.state.update_offset and not bot.telegram._updates)
+    await bot.stop()
+    monkeypatch.setattr(intake, "ALBUM_WAIT_S", 0.1)
+    await bot.start()
+    await bot.until(bot.calls)
+    await bot.idle()
+    call, = bot.calls()
+    if album:
+        assert [Path(line[2:]).read_bytes() for line in call["prompt"].splitlines()
+                if line.startswith("- ")] == [b"one", b"two"]
+    else:
+        assert call["prompt"].endswith("hello")
+    assert not bot.daemon.state.incoming
 
 
 async def test_files_and_albums(bot: Harness) -> None:
@@ -27,6 +52,28 @@ async def test_files_and_albums(bot: Harness) -> None:
     prompt = bot.calls()[1]["prompt"]
     files = [Path(line[2:]).read_text() for line in prompt.splitlines() if line.startswith("- ")]
     assert "three photos" in prompt and files == ["big0", "big1", "big2"]
+
+
+async def test_crashing_incoming_is_not_replayed_forever(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    from subpilot.config import load
+    from subpilot.daemon import Daemon
+    from subpilot.intake import Intake
+
+    def crash(self: Intake, raw: dict[str, object]) -> None:
+        raise RuntimeError("bad update")
+
+    bot.telegram.say("bad")
+    with monkeypatch.context() as patch:
+        patch.setattr(Intake, "receive", crash)
+        for _ in range(2):
+            daemon = Daemon(bot.paths, load(bot.paths), bot.telegram)
+            with pytest.raises(RuntimeError, match="bad update"):
+                await daemon._poll()
+            await daemon.telegram.close()
+    await bot.start()
+    bot.telegram.say("good")
+    await bot.shows("ECHO good")
+    assert len(bot.calls()) == 1 and not bot.daemon.state.incoming
 
 
 async def test_reply_quotes_the_message(bot: Harness) -> None:

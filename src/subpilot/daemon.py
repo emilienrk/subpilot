@@ -63,7 +63,8 @@ class Daemon:
                                                               self.task_runs.interrupted)
         self.commands = Commands(config, paths, self.state, self.engine, self.workspace, self.telegram, self.buttons,
                                  self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions))
-        self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message, self.buttons.press)
+        self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message,
+                             self.buttons.press, self.state)
         self._agent_requests: dict[str, Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]] = {
             "task": self._task, "telegram_send": self._telegram_send,
             "ask_user": self._ask_user}
@@ -86,6 +87,7 @@ class Daemon:
             finally:
                 for server in servers:
                     server.close()
+                await self.intake.shutdown()
                 await self.scheduler.shutdown()
                 await self.engine.shutdown()
                 await self.telegram.close()
@@ -109,6 +111,7 @@ class Daemon:
             logger.warning("%s", error)
 
     async def _poll(self) -> None:
+        self.intake.recover()
         while True:
             try:
                 updates = await self.telegram.updates(self.state.update_offset)
@@ -118,11 +121,12 @@ class Daemon:
                 await asyncio.sleep(_POLL_RETRY_S)
                 continue
             if updates:
-                # Saved before handling: an update that stops the daemon must not come back for ever.
+                messages = [raw for update in updates if (raw := self.intake.accept(update))]
+                self.state.incoming.extend(messages)
                 self.state.update_offset = updates[-1]["update_id"] + 1
                 self.state.save()
-            for update in updates:
-                await self.intake.handle(update)
+                for raw in messages:
+                    self.intake.receive(raw)
 
     async def _housekeeping(self) -> None:
         while True:

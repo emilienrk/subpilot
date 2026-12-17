@@ -102,6 +102,7 @@ class State:
         self.verbose_choice: bool | None = data.get("verbose_choice")
         self.topics = {int(key): Topic.from_dict(topic) for key, topic in data.get("topics", {}).items()}
         self.pending = [Message(**message) for message in data.get("pending", [])]  # running or queued
+        self.incoming: list[dict[str, Any]] = data.get("incoming", [])
         self.outbox = [Answer(**answer) for answer in data.get("outbox", [])]
         self.keyboards: list[int] = data.get("keyboards", [])  # messages whose buttons are still shown
         self.update_offset: int = data.get("update_offset", 0)
@@ -116,6 +117,12 @@ class State:
         data["pending"] = [asdict(message) for message in self.pending]
         data["outbox"] = [asdict(answer) for answer in self.outbox]
         write_json(self._path, data)
+
+    def received(self, message_id: int | None) -> None:
+        """Remove an incoming message or album in the same save that queues it."""
+        album = next((raw.get("media_group_id") for raw in self.incoming if raw["message_id"] == message_id), None)
+        self.incoming = [raw for raw in self.incoming if raw["message_id"] != message_id
+                         and (album is None or raw.get("media_group_id") != album)]
 
     def topic(self, number: int) -> Topic:
         return self.topics.setdefault(number, Topic())
