@@ -78,6 +78,9 @@ class Daemon:
             if self.config.webhook.enabled:
                 servers.append(await WebhookServer(self.config, self._on_webhook).start())
             self._set_builtin_tasks()
+            self.state.interrupted.extend(self.state.pending)
+            self.state.pending = []
+            self.state.save()
             try:
                 async with asyncio.TaskGroup() as group:
                     group.create_task(self._greet())

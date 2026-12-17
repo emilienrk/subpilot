@@ -21,7 +21,7 @@ from .history import Exchange, History, missed_by
 from .live_view import live_view, typing
 from .process import agent_environment
 from .run import Failure
-from .state import Conversation, Message, Session, State
+from .state import Conversation, Message, Notice, Session, State
 from .telegram import Telegram, TelegramError
 from .turn import Turn
 from .workspace import Workspace
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 WORKING, QUEUED = "👀", "✍"
 _ERROR_CHARS = 800
+NOTICE_RETRY_S = 30.0
 _HINTS = {
     Failure.LOGIN: "It has to sign in again: /login",
     Failure.TRANSIENT: "Its service has a problem right now.",
@@ -337,6 +338,9 @@ class Engine:
             if messages is self._taken:
                 self._state.pending = list(self.queue)
             self._delivery.answer(turn.topic, text, self.footer(turn, label), reply_to, spoken)
+            if messages is self._taken:
+                self._taken = []
+                await self._react(messages, None)
         elif turn.stopped:
             logger.info("turn stopped by the user")  # /stop already answered
         elif turn.failure is Failure.QUOTA:
@@ -355,13 +359,33 @@ class Engine:
         return "\n\n".join(part for part in (text, hint, f"Last actions:\n{last}" if last else "") if part)
 
     async def _offer_retry(self, topic: int, text: str, messages: list[Message]) -> None:
+        notice = Notice(text, list(messages))
+        self._state.notices.append(notice)
+        if messages is self._taken:
+            self._taken = []
+        self._save_pending()
+        await self._react(messages, None)
+        self.spawn(self._send_notice(topic, notice))
+
+    async def _send_notice(self, topic: int, notice: Notice) -> None:
+        while True:
+            try:
+                await self._retry_card(topic, notice.text, notice.messages)
+            except TelegramError as error:
+                logger.warning("retry notice failed: %s", error)
+                await asyncio.sleep(NOTICE_RETRY_S)
+            else:
+                self._state.notices.remove(notice)
+                self._state.save()
+                return
+
+    async def _retry_card(self, topic: int, text: str, messages: list[Message]) -> None:
         again = list(messages)
 
         async def retry() -> None:
             await self.submit(again)
 
-        with contextlib.suppress(TelegramError):
-            await self._buttons.send(topic, Card(text, [[Button("🔁 Retry", retry)]] if again else []))
+        await self._buttons.send(topic, Card(text, [[Button("🔁 Retry", retry)]] if again else []))
 
     async def _offer_other_agents(self, turn: Turn, messages: list[Message]) -> None:
         again = list(messages)
@@ -389,13 +413,23 @@ class Engine:
 
     async def report_lost_messages(self) -> None:
         """After a restart during a turn."""
-        lost, self._state.pending = self._state.pending, []
-        self._state.save()
-        for topic in dict.fromkeys(message.topic for message in lost):
-            messages = [message for message in lost if message.topic == topic]
+        for notice in self._state.notices:
+            self.spawn(self._send_notice(notice.messages[0].topic, notice))
+        lost = self._state.interrupted
+        while lost:
+            topic = lost[0].topic
+            identifier = lost[0].conversation_id
+            messages = [message for message in lost if message.conversation_id == identifier]
             await self._react(messages, None)
             quoted = " ".join((messages[0].text or "your message").split())[:120]
-            await self._offer_retry(topic, f"⚠️ subpilot restarted: the answer to “{quoted}” is lost.", messages)
+            try:
+                await self._retry_card(topic, f"⚠️ subpilot restarted: the answer to “{quoted}” is lost.", messages)
+            except TelegramError as error:
+                logger.warning("interruption notice failed: %s", error)
+                await asyncio.sleep(NOTICE_RETRY_S)
+                continue
+            lost[:] = [message for message in lost if message.conversation_id != identifier]
+            self._state.save()
 
     # ── beside the queue ──
 

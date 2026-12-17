@@ -37,6 +37,42 @@ async def test_restart_before_incoming_is_queued(bot: Harness, monkeypatch: pyte
     assert not bot.daemon.state.incoming
 
 
+@pytest.mark.parametrize("interrupted", [True, False])
+async def test_retry_notice_survives_telegram_failure(bot: Harness, monkeypatch: pytest.MonkeyPatch,
+                                                     interrupted: bool) -> None:
+    if interrupted:
+        bot.mode("claude", "slow")
+        await bot.start()
+        bot.telegram.say("hello")
+        await bot.until(bot.calls)
+        await bot.stop()
+    else:
+        bot.mode("claude", "crash")
+    original = bot.telegram._act
+    failed = False
+
+    def offline(method: str, params: dict[str, object]) -> object:
+        nonlocal failed
+        if method == "sendMessage":
+            failed = True
+            raise ValueError("offline")
+        return original(method, params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bot.telegram, "_act", offline)
+        await bot.start()
+        if not interrupted:
+            bot.telegram.say("hello")
+        await bot.until(lambda: failed)
+        await bot.stop()
+    bot.mode("claude", "ok")
+    await bot.start()
+    await bot.shows("the answer to “hello” is lost" if interrupted else "panic: something broke")
+    assert len(bot.calls()) == 1 and not bot.daemon.state.interrupted and not bot.daemon.state.notices
+    bot.telegram.press("🔁 Retry")
+    await bot.shows("ECHO hello")
+
+
 async def test_files_and_albums(bot: Harness) -> None:
     await bot.start()
     bot.telegram.say(caption="look", document=bot.telegram.file(b"data", "../../evil name.txt"))

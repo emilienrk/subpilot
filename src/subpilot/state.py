@@ -41,6 +41,12 @@ class Message:
 
 
 @dataclass
+class Notice:
+    text: str
+    messages: list[Message]
+
+
+@dataclass
 class Session:
     """A CLI's own conversation. `seen` holds the digests of the memory files it last saw."""
     id: str
@@ -115,6 +121,9 @@ class State:
         self.usage: dict[str, Any] = data.get("usage", {})  # per agent, as its CLI last reported it
         self.init_suggested: bool = data.get("init_suggested", False)
         self.restart_notice: str = data.get("restart_notice", "")  # sent once, at the next start
+        self.notices = [Notice(item["text"], [Message(**m) for m in item["messages"]])
+                        for item in data.get("notices", [])]
+        self.interrupted = [Message(**message) for message in data.get("interrupted", [])]
 
     def save(self) -> None:
         data = {key: value for key, value in vars(self).items() if not key.startswith("_")}
@@ -122,6 +131,8 @@ class State:
         data["memory_changes"] = [asdict(change) for change in self.memory_changes]
         data["pending"] = [asdict(message) for message in self.pending]
         data["outbox"] = [asdict(answer) for answer in self.outbox]
+        data["notices"] = [asdict(notice) for notice in self.notices]
+        data["interrupted"] = [asdict(message) for message in self.interrupted]
         write_json(self._path, data)
 
     def received(self, message_id: int | None) -> None:
