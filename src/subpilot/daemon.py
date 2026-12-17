@@ -116,6 +116,10 @@ class Daemon:
             logger.warning("%s", error)
 
     async def _poll(self) -> None:
+        for topic, text in self.intake.drop_repeated():
+            quoted = f"“{' '.join(text.split())[:120]}”" if text else "your attachment"
+            self.delivery.answer(topic, f"⚠️ subpilot was interrupted twice while receiving {quoted}. "
+                                        "Send it again if you still need it.")
         self.intake.recover()
         while True:
             try:

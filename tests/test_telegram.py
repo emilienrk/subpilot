@@ -107,6 +107,7 @@ async def test_crashing_incoming_is_not_replayed_forever(bot: Harness, monkeypat
                 await daemon._poll()
             await daemon.telegram.close()
     await bot.start()
+    await bot.shows("interrupted twice while receiving “bad”")
     bot.telegram.say("good")
     await bot.shows("ECHO good")
     assert len(bot.calls()) == 1 and not bot.daemon.state.incoming

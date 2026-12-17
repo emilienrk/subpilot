@@ -41,14 +41,20 @@ class Intake:
         raw = update.get("message")
         return raw if isinstance(raw, dict) and self._allowed(raw.get("from"), raw.get("chat")) else None
 
+    def drop_repeated(self) -> list[tuple[int, str]]:
+        """Forget the messages interrupted twice: the topic and the text of each message or album."""
+        dropped: dict[Any, list[dict[str, Any]]] = {}
+        for raw in self._state.incoming:
+            if raw.get("_replayed"):
+                dropped.setdefault(raw.get("media_group_id") or raw["message_id"], []).append(raw)
+        self._state.incoming = [raw for raw in self._state.incoming if not raw.get("_replayed")]
+        return [(_topic(parts[0]), " ".join(part.get("text") or part.get("caption") or "" for part in parts).strip())
+                for parts in dropped.values()]
+
     def recover(self) -> None:
         # Mark the replay before dispatch so a crashing update cannot cause a restart loop.
-        for raw in list(self._state.incoming):
-            if raw.get("_replayed"):
-                logger.error("skipping repeatedly interrupted message %s", raw["message_id"])
-                self._state.incoming.remove(raw)
-            else:
-                raw["_replayed"] = True
+        for raw in self._state.incoming:
+            raw["_replayed"] = True
         self._state.save()
         for raw in self._state.incoming:
             self.receive(raw)
