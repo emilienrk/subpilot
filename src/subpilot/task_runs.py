@@ -50,7 +50,7 @@ class TaskRuns:
             text = "🛑 Stopped."
         else:
             text = f"{answer.notice}\n{self._engine.failure_text(turn)}".strip()
-        await self._delivery.answer(task.topic, text, footer)
+        self._delivery.answer(task.topic, text, footer)
 
     # ── cards ──
 

@@ -14,6 +14,16 @@ PAST_CONVERSATIONS = 10
 
 
 @dataclass
+class Answer:
+    topic: int
+    texts: list[str]
+    files: list[str]
+    reply_to: int | None
+    speech: str
+    audio: str = ""
+
+
+@dataclass
 class Message:
     """What the user sent: one message, or an album."""
     topic: int = 0
@@ -82,6 +92,7 @@ class State:
         self.verbose_choice: bool | None = data.get("verbose_choice")
         self.topics = {int(key): Topic.from_dict(topic) for key, topic in data.get("topics", {}).items()}
         self.pending = [Message(**message) for message in data.get("pending", [])]  # running or queued
+        self.outbox = [Answer(**answer) for answer in data.get("outbox", [])]
         self.keyboards: list[int] = data.get("keyboards", [])  # messages whose buttons are still shown
         self.update_offset: int = data.get("update_offset", 0)
         self.last_review: float = data.get("last_review", 0.0)
@@ -93,6 +104,7 @@ class State:
         data = {key: value for key, value in vars(self).items() if not key.startswith("_")}
         data["topics"] = {str(key): asdict(topic) for key, topic in self.topics.items()}
         data["pending"] = [asdict(message) for message in self.pending]
+        data["outbox"] = [asdict(answer) for answer in self.outbox]
         write_json(self._path, data)
 
     def topic(self, number: int) -> Topic:

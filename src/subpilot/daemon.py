@@ -51,7 +51,7 @@ class Daemon:
         self.workspace = Workspace(paths, config)
         self.telegram = Telegram(config.token, config.user_id, transport)
         self.buttons = Buttons(self.telegram, self.state)
-        self.delivery = Delivery(self.telegram, config, paths)
+        self.delivery = Delivery(self.telegram, config, paths, self.state)
         self.engine = Engine(config, self.state, self.history, self.workspace, self.telegram, self.buttons,
                              self.delivery, create(config, paths))
         self.questions = Questions(self.buttons)
@@ -79,6 +79,7 @@ class Daemon:
                 async with asyncio.TaskGroup() as group:
                     group.create_task(self._greet())
                     group.create_task(self._poll())
+                    group.create_task(self.delivery.loop())
                     group.create_task(self.scheduler.loop())
                     group.create_task(self._housekeeping())
             finally:

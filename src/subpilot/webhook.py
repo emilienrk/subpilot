@@ -83,4 +83,4 @@ async def answer_event(engine: Engine, delivery: Delivery, config: Config, name:
     if turn.ok and turn.text.strip() == SILENT:
         return
     text = turn.text if turn.ok else "🛑 Stopped." if turn.stopped else engine.failure_text(turn)
-    await delivery.answer(0, f"{answer.notice}\n\n{text}".strip(), engine.footer(turn, f"🔔 {name}"))
+    delivery.answer(0, f"{answer.notice}\n\n{text}".strip(), engine.footer(turn, f"🔔 {name}"))

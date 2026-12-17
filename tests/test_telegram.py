@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from subpilot import buttons, voice
+from subpilot import buttons, delivery, voice
+from subpilot.telegram import TelegramError
 
 from .conftest import Harness
 from .fake_telegram import TOKEN
@@ -48,6 +49,33 @@ async def test_server_errors_of_telegram_are_retried(bot: Harness) -> None:
     bot.telegram.server_errors = 1
     await bot.daemon.telegram.send(0, "hello")
     assert bot.telegram.texts() == ["hello"] and bot.telegram.server_errors == 0
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_retry_only_undelivered_answer(bot: Harness, monkeypatch: pytest.MonkeyPatch, restart: bool) -> None:
+    if not restart:
+        monkeypatch.setattr(delivery, "RETRY_S", 0.1)
+    await bot.start()
+    send = bot.daemon.telegram.send
+    failed = False
+
+    async def offline(topic: int, text: str, reply_to: int | None = None) -> list[int]:
+        nonlocal failed
+        if "last part" in text and not failed:
+            failed = True
+            raise TelegramError("offline")
+        return await send(topic, text, reply_to)
+
+    monkeypatch.setattr(bot.daemon.telegram, "send", offline)
+    bot.telegram.say("SAY first part\\n" + "x" * 3790 + "\\nlast part")
+    await bot.until(lambda: failed)
+    if restart:
+        await bot.stop()
+        await bot.start()
+    await bot.shows("last part")
+    assert sum("first part" in text for text in bot.telegram.texts()) == 1
+    assert len(bot.calls()) == 1 and not bot.telegram.labels()
+    assert not bot.daemon.state.outbox and not bot.daemon.state.pending
 
 
 async def test_unreadable_message(bot: Harness) -> None:

@@ -239,7 +239,8 @@ class Engine:
         spoke = any(message.voices for message in messages)
         await self._report(turn, messages, spoken=self._config.voice.replies == "always"
                            or (self._config.voice.replies == "mirror" and spoke))
-        await self._suggest_init(topic)
+        with contextlib.suppress(TelegramError):
+            await self._suggest_init(topic)
 
     def _turn(self, backend: Backend, topic: int, prompt: Callable[[], str], model: str | None,
               session: str | None = None, fork: bool = False) -> Turn:
@@ -310,7 +311,9 @@ class Engine:
         reply_to = messages[-1].message_id if messages else None
         if turn.ok:
             text = f"{turn.notice}\n\n{turn.text}" if turn.notice else turn.text
-            await self._delivery.answer(turn.topic, text, self.footer(turn, label), reply_to, spoken)
+            if messages is self._taken:
+                self._state.pending = list(self.queue)
+            self._delivery.answer(turn.topic, text, self.footer(turn, label), reply_to, spoken)
         elif turn.stopped:
             logger.info("turn stopped by the user")  # /stop already answered
         elif turn.failure is Failure.QUOTA:
