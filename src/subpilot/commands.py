@@ -202,18 +202,20 @@ class Commands:
             self._state.save()
             return Card(f"{backend.label}'s model: {self._state.model_for(backend.name) or 'its default'}")
 
-        current = self._state.model_for(backend.name) or "its default"
-        if arguments and arguments != "default":
-            known = await backend.knows_model(arguments)
-            card = await set_model(arguments) if known else Card(f"{backend.label} has no model {arguments}.")
-            await self._say(message, card.text)
+        async def offer() -> None:
+            known = await backend.models()
+            title = f"{backend.label}'s model: {self._state.model_for(backend.name) or 'its default'}"
+            if len(known) > _MODEL_BUTTONS or not known:
+                title += "\n/model <name> sets any other one."
+            names = {"default": "default", **dict(list(known.items())[:_MODEL_BUTTONS])}
+            await self._choose(message, "", title, names, set_model)
+
+        if not arguments:
+            self._engine.spawn(offer())  # the CLI may be slow to answer: the next messages do not wait for it
             return
-        known_models = await backend.models()
-        title = f"{backend.label}'s model: {current}"
-        if len(known_models) > _MODEL_BUTTONS or not known_models:
-            title += "\n/model <name> sets any other one."
-        names = {"default": "default", **dict(list(known_models.items())[:_MODEL_BUTTONS])}
-        await self._choose(message, arguments, title, names, set_model)
+        known = arguments == "default" or await backend.knows_model(arguments)
+        card = await set_model(arguments) if known else Card(f"{backend.label} has no model {arguments}.")
+        await self._say(message, card.text)
 
     async def _effort(self, message: Message, arguments: str) -> None:
         async def set_effort(level: str) -> Card:
@@ -269,9 +271,12 @@ class Commands:
             f"Working: {duration(turn.seconds)}, {len(turn.actions)} actions" if turn else "Idle",
             f"Queue: {len(engine.queue)} · tasks: {len(tasks)}, {sum(task.next_run is None for task in tasks)} paused",
         ]
-        if usage := await backend.usage(self._state.usage.get(backend.name)):
-            lines.append(f"Quota: {usage}")
-        await self._say(message, "\n".join(lines))
+
+        async def show() -> None:
+            usage = await backend.usage(self._state.usage.get(backend.name))
+            await self._say(message, "\n".join([*lines, *([f"Quota: {usage}"] if usage else [])]))
+
+        self._engine.spawn(show())  # asking for the quota may be slow
 
     async def _skills(self, message: Message, arguments: str) -> None:
         lines = [f"/{_menu_name(skill.name)} {skill.description}".strip() for skill in self._workspace.skills()]

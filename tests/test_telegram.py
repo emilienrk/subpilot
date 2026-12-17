@@ -1,11 +1,13 @@
 """Messages in and out: files, albums, quotes, long answers, buttons, voice, commands."""
 
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
 
 from subpilot import buttons, delivery, intake, voice
+from subpilot.state import State
 from subpilot.telegram import TelegramError
 
 from .conftest import Harness
@@ -111,6 +113,36 @@ async def test_crashing_incoming_is_not_replayed_forever(bot: Harness, monkeypat
     bot.telegram.say("good")
     await bot.shows("ECHO good")
     assert len(bot.calls()) == 1 and not bot.daemon.state.incoming
+
+
+async def test_repeated_messages_are_dropped_with_their_warning(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    await bot.start()
+    state, saved = bot.daemon.state, []
+    state.incoming = [{"message_id": 1, "text": "one", "_replayed": True}, {"message_id": 2, "text": "two", "_replayed": True},
+                      {"message_id": 3, "media_group_id": "A", "_replayed": True}, {"message_id": 4, "media_group_id": "A"}]
+    monkeypatch.setattr(State, "save", lambda self: saved.append((len(self.incoming), len(self.outbox))))
+    for topic, text in bot.daemon.intake.drop_repeated():
+        bot.daemon.delivery.answer(topic, text)
+    assert saved == [(3, 1), (2, 2)]  # the album received its last part since: it gets another chance
+    state.incoming = []
+
+
+async def test_slow_lists_do_not_hold_the_next_message(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    await bot.start()
+    release = asyncio.Event()
+
+    async def slow(*_: object, **__: object) -> dict[str, str]:
+        await release.wait()
+        return {}
+
+    monkeypatch.setattr(bot.daemon.engine.backends["claude"], "models", slow)
+    monkeypatch.setattr(bot.daemon.engine.backends["claude"], "usage", slow)
+    for text in ("/model", "/status", "hello"):
+        bot.telegram.say(text)
+    await bot.shows("ECHO hello")
+    release.set()
+    await bot.shows("model: its default")
+    await bot.shows("default model")
 
 
 async def test_reply_quotes_the_message(bot: Harness) -> None:

@@ -5,7 +5,7 @@ import contextlib
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -41,15 +41,18 @@ class Intake:
         raw = update.get("message")
         return raw if isinstance(raw, dict) and self._allowed(raw.get("from"), raw.get("chat")) else None
 
-    def drop_repeated(self) -> list[tuple[int, str]]:
-        """Forget the messages interrupted twice: the topic and the text of each message or album."""
-        dropped: dict[Any, list[dict[str, Any]]] = {}
+    def drop_repeated(self) -> Iterator[tuple[int, str]]:
+        """Forget the messages and albums interrupted twice: yields the topic and the text of each.
+
+        One at a time: the caller saves its warning together with the removal."""
+        groups: dict[Any, list[dict[str, Any]]] = {}
         for raw in self._state.incoming:
-            if raw.get("_replayed"):
-                dropped.setdefault(raw.get("media_group_id") or raw["message_id"], []).append(raw)
-        self._state.incoming = [raw for raw in self._state.incoming if not raw.get("_replayed")]
-        return [(_topic(parts[0]), " ".join(part.get("text") or part.get("caption") or "" for part in parts).strip())
-                for parts in dropped.values()]
+            groups.setdefault(raw.get("media_group_id") or raw["message_id"], []).append(raw)
+        for parts in groups.values():
+            if all(part.get("_replayed") for part in parts):  # an album that grew since is whole only now
+                self._state.incoming = [raw for raw in self._state.incoming if raw not in parts]
+                texts = [part.get("text") or part.get("caption") or "" for part in parts]
+                yield _topic(parts[0]), " ".join(texts).strip()
 
     def recover(self) -> None:
         # Mark the replay before dispatch so a crashing update cannot cause a restart loop.
