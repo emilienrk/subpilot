@@ -17,7 +17,7 @@ from .backends import Backend
 from .buttons import Button, Buttons, Card
 from .config import Config, ConfigError
 from .delivery import Delivery, duration
-from .history import RECENT_EXCHANGES, Exchange, History, as_text, missed_by
+from .history import Exchange, History, missed_by
 from .live_view import live_view, typing
 from .process import agent_environment
 from .run import Failure
@@ -282,12 +282,10 @@ class Engine:
     def _context(self, backend: str, conversation: Conversation) -> list[str]:
         """What opens a message: changed memory files, the exchanges this agent missed, and the time."""
         session = conversation.sessions.get(backend)
-        exchanges = self._history.conversation(conversation.id)
-        if session is not None:
-            exchanges = missed_by(backend, exchanges)
+        exchanges = self._history.context(conversation.id, backend if session else None)
         blocks = [self._workspace.memory_changes(session.seen)] if session is not None else []
         if exchanges:
-            blocks.append(prompts.PREVIOUS_EXCHANGES.format(exchanges=as_text(exchanges[-RECENT_EXCHANGES:])))
+            blocks.append(prompts.PREVIOUS_EXCHANGES.format(exchanges=exchanges))
         blocks.append(f"({datetime.now(self._config.tz):%A %d %B %Y, %H:%M %Z})")
         return [block for block in blocks if block]
 
@@ -409,8 +407,8 @@ class Engine:
         def prompt() -> str:
             if turn.fork:
                 return prompts.SIDE_FORK.format(question=question)
-            exchanges = self._history.conversation(conversation.id)[-RECENT_EXCHANGES:]
-            return prompts.SIDE_FRESH.format(exchanges=as_text(exchanges) or "(none)", question=question)
+            exchanges = self._history.context(conversation.id)
+            return prompts.SIDE_FRESH.format(exchanges=exchanges or "(none)", question=question)
 
         turn = self._turn(backend, message.topic, prompt, self._state.model_for(backend.name),
                           session.id if session else None, fork=session is not None)

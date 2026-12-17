@@ -261,6 +261,38 @@ async def test_each_topic_is_its_own_conversation(bot: Harness) -> None:
     assert "in one" not in bot.calls()[1]["prompt"]
 
 
+async def test_handoff_reads_uncut_exchanges_beyond_history_tail(bot: Harness) -> None:
+    from subpilot.history import Exchange
+
+    await bot.start()
+    identifier = bot.daemon.state.topic(0).current.id
+    for i in range(9):
+        bot.daemon.history.append(Exchange(i, "chat", 0, "claude", f"request {i}", "x" * 3000, identifier))
+    bot.daemon.history.append(Exchange(10, "chat", 2, "agy", "unrelated", "x" * 4_100_000, "elsewhere"))
+    bot.telegram.say("/backend codex")
+    bot.telegram.say("continue")
+    await bot.shows("ECHO continue")
+    prompt = bot.calls()[0]["prompt"]
+    assert prompt.count("x" * 3000) == 9 and "request 0" in prompt and "unrelated" not in prompt
+
+
+async def test_overflow_gives_latest_and_complete_transcript(bot: Harness) -> None:
+    from subpilot.history import Exchange
+
+    await bot.start()
+    identifier = bot.daemon.state.topic(0).current.id
+    for i in range(3):
+        bot.daemon.history.append(Exchange(i, "chat", 0, "claude", f"request {i}", "x" * 20000, identifier))
+    bot.telegram.say("/backend codex")
+    bot.telegram.say("continue")
+    await bot.shows("ECHO continue")
+    prompt = bot.calls()[0]["prompt"]
+    transcript = bot.paths.home / "conversations" / f"{identifier}.txt"
+    assert "beginning is omitted" in prompt and str(transcript) in prompt
+    assert "request 0" not in prompt and prompt.count("x" * 20000) == 2
+    assert transcript.read_text().count("x" * 20000) == 3 and transcript.stat().st_mode & 0o777 == 0o600
+
+
 async def test_new_and_conv(bot: Harness) -> None:
     await bot.start()
     bot.telegram.say("about cats")

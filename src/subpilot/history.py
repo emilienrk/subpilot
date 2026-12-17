@@ -5,9 +5,9 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-RECENT_EXCHANGES = 6
-RECENT_CHARS = 2000  # per message, in the block given to an agent
-_TAIL_BYTES = 4_000_000
+from .files import write_atomic
+
+CONTEXT_CHARS = 48_000
 
 
 @dataclass
@@ -30,17 +30,12 @@ class History:
         with self._path.open("a", encoding="utf-8") as file:
             file.write(json.dumps(asdict(exchange), ensure_ascii=False) + "\n")
 
-    def _tail(self) -> Iterator[Exchange]:
-        """The latest exchanges, oldest first. Only the end of the file is read."""
+    def _all(self) -> Iterator[Exchange]:
         try:
             file = self._path.open("rb")
-        except OSError:
+        except FileNotFoundError:
             return
         with file:
-            start = max(0, file.seek(0, 2) - _TAIL_BYTES)
-            file.seek(start)
-            if start:
-                file.readline()
             for line in file:
                 try:
                     yield Exchange(**json.loads(line))
@@ -48,11 +43,24 @@ class History:
                     continue
 
     def conversation(self, identifier: str) -> list[Exchange]:
-        return [e for e in self._tail() if e.kind == "chat" and e.conversation_id == identifier]
+        return [e for e in self._all() if e.kind == "chat" and e.conversation_id == identifier]
+
+    def context(self, identifier: str, resumed: str | None = None) -> str:
+        exchanges = self.conversation(identifier)
+        unseen = missed_by(resumed, exchanges) if resumed else exchanges
+        size = 0
+        for index, exchange in enumerate(reversed(unseen)):
+            size += len(as_text([exchange])) + (2 if index else 0)
+            if size > CONTEXT_CHARS:
+                path = self._path.parent / "conversations" / f"{identifier}.txt"
+                write_atomic(path, as_text(exchanges), 0o600)
+                latest = as_text(unseen[-index:]) if index else ""
+                return f"The beginning is omitted here. The whole conversation is in {path}\n\n{latest}".strip()
+        return as_text(unseen)
 
     def said_since(self, since: float) -> list[Exchange]:
         """What the user and the agents said to each other, scheduled tasks and webhooks excluded."""
-        return [e for e in self._tail() if e.kind in ("chat", "btw") and e.at > since]
+        return [e for e in self._all() if e.kind in ("chat", "btw") and e.at > since]
 
 
 def missed_by(backend: str, exchanges: list[Exchange]) -> list[Exchange]:
@@ -61,9 +69,9 @@ def missed_by(backend: str, exchanges: list[Exchange]) -> list[Exchange]:
     return exchanges[last + 1:]
 
 
-def as_text(exchanges: list[Exchange], chars: int = RECENT_CHARS) -> str:
+def as_text(exchanges: list[Exchange], chars: int | None = None) -> str:
     return "\n\n".join(f"User: {_cut(e.user, chars)}\n{e.backend}: {_cut(e.answer, chars)}" for e in exchanges)
 
 
-def _cut(text: str, chars: int) -> str:
-    return text if len(text) <= chars else text[:chars] + " […]"
+def _cut(text: str, chars: int | None) -> str:
+    return text if chars is None or len(text) <= chars else text[:chars] + " […]"

@@ -8,7 +8,7 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 
 - **Telegram**: text, files, albums, voice notes, topics, live view. A message sent during a turn joins it.
 - **One assistant**: the same personality, memory, skills and MCP servers for every agent. Switch with `/backend`, the
-  recent messages follow. When a quota runs out, choose another installed agent with a button.
+  unseen exchanges follow. When a quota runs out, choose another installed agent with a button.
 - **Scheduled tasks**: "every morning at 8, sum up my mail". A weekly review keeps the memory up to date, and can be undone.
 - **Questions**: when an agent needs your choice, it asks with buttons and waits for your answer.
 - **Webhook and nightly updates** of the agents.
@@ -59,6 +59,10 @@ without that check or rollback. After a change it requests a restart under syste
 It does not verify that the new daemon starts or connects to Telegram, or roll back a failed restart.
 
 ## Use
+
+Switching agents passes up to 48,000 characters of whole unseen exchanges, leaving room for the request and tools.
+If they do not fit, the newest complete exchanges travel with the path to a private, unabridged transcript under
+`~/.subpilot/conversations/`. Nothing is summarized.
 
 `/help` lists the commands. The main ones: `/backend`, `/model`, `/effort`, `/new`, `/conv`, `/stop`, `/retry`, `/btw` (a side
 question during a turn), `/tasks`, `/verbose`, `/status`, `/login`, `/update`. Skills and the agent's own work commands (`/compact`,
