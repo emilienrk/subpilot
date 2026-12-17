@@ -2,7 +2,7 @@
 
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from ..config import Config
 from ..paths import Paths
@@ -17,6 +17,13 @@ class OpenCode(Backend):
     label = "opencode"
     mark = "⌬"
     can_fork = True
+    # Accounts that sign in with a link. API keys need opencode's own terminal.
+    logins: ClassVar = {
+        "OpenCode": ("auth", "login", "--standalone", "opencode", "--method", "device"),
+        "ChatGPT": ("auth", "login", "--standalone", "openai", "--method", "chatgpt-headless"),
+        "GitHub Copilot": ("auth", "login", "--standalone", "github-copilot", "--answer", "deploymentType=github.com"),
+        "xAI": ("auth", "login", "--standalone", "xai", "--method", "device"),
+    }
     update_command = ("upgrade",)
     failures = (
         (Failure.TRANSIENT, _NO_VARIANT),  # run again without the effort, see on_event
@@ -85,7 +92,7 @@ class OpenCode(Backend):
         run.finish(False, error=text)
 
     async def login_problem(self) -> str:
-        return "" if await self.models() else "no model available: run `opencode auth login` on the machine"
+        return "" if await self.models() else "no model available: send /login to the bot"
 
     async def models(self) -> list[str]:
         code, output = await self.query("models", "--standalone")

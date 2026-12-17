@@ -5,7 +5,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from common import answer, emit, log, mode, once, option, pause_for
+from common import answer, emit, log, login, mode, once, option, pause_for
 
 CAPACITY = "API error (attempt 1): UNAVAILABLE (code 503): No capacity available for model x on the server"
 SATURATED = "API error (attempt 1): UNAVAILABLE (code 503)"
@@ -25,7 +25,12 @@ def main() -> None:
     if arguments == ["--version"]:
         print("1.5.30")
         return
+    if arguments == ["login", "--no-browser"]:
+        login("agy", "Open this URL:\n\n  https://login.example/agy\n\nPaste the authorization code:", with_code=True)
+        return
     if arguments == ["models"]:
+        if mode("agy") == "logged-out":
+            sys.exit("Error: Please sign in")
         print("Fetching available models...")
         print("gemini-3.8-flash-high\tGemini 3.8 Flash (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)")
         return

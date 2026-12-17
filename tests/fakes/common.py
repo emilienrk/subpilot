@@ -42,6 +42,19 @@ def emit(event: dict) -> None:
     print(json.dumps(event), flush=True)
 
 
+def login(agent: str, intro: str, with_code: bool) -> None:
+    """A login command: the link, then the user's code or the approval of the page."""
+    print(intro, flush=True)
+    if with_code:
+        if sys.stdin.readline().strip() != "good#code":
+            print("That code wasn't accepted.")
+            sys.exit(1)
+    else:
+        while not (DIRECTORY / "approved").exists():
+            time.sleep(0.05)
+    (DIRECTORY / f"{agent}.mode").write_text("ok")
+
+
 def leave_child() -> None:
     """A background child that keeps our stdout open."""
     subprocess.Popen(["sleep", "30"])

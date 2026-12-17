@@ -20,6 +20,7 @@ from .delivery import Delivery
 from .engine import Engine
 from .history import History
 from .intake import Intake
+from .login import Login
 from .paths import Paths
 from .questions import Questions
 from .review import MemoryReview
@@ -60,7 +61,7 @@ class Daemon:
                                   {REVIEW: self.review.run, UPDATES: self.updates.nightly})
         self.scheduler = self.task_runs.scheduler = Scheduler(paths.tasks, config.tz, self.task_runs.run)
         self.commands = Commands(config, paths, self.state, self.engine, self.workspace, self.telegram, self.buttons,
-                                 self.task_runs, self.updates)
+                                 self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions))
         self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message, self.buttons.press)
         self._agent_requests: dict[str, Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]] = {
             "approve": self._approve, "task": self._task, "telegram_send": self._telegram_send,
@@ -110,7 +111,8 @@ class Daemon:
             try:
                 updates = await self.telegram.updates(self.state.update_offset)
             except TelegramError as error:
-                logger.warning("%s", error)
+                hint = " (another program uses this bot: give subpilot its own)" if "Conflict" in str(error) else ""
+                logger.warning("%s%s", error, hint)
                 await asyncio.sleep(_POLL_RETRY_S)
                 continue
             if updates:
@@ -222,6 +224,7 @@ async def run(paths: Paths) -> None:
     for number in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(number, main.cancel)
     me = await daemon.telegram.call("getMe")
+    await daemon.telegram.call("deleteWebhook")  # a bot that had a webhook receives nothing by polling
     logger.info("connected as @%s", me.get("username"))
     try:
         await daemon.run()

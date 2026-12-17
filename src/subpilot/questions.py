@@ -30,7 +30,7 @@ class Questions:
 
     async def ask(self, topic: int, question: str, options: list[str]) -> str:
         """Ask, and wait for a button or for the user's next message in the topic."""
-        answer = await self._wait(topic, f"❓ {question}", options, accept_text=True)
+        answer = await self.wait(topic, f"❓ {question}", options, accept_text=True)
         return NO_ANSWER if answer is None else answer
 
     def answer_with_text(self, topic: int, text: str) -> bool:
@@ -55,14 +55,17 @@ class Questions:
             await self._telegram.send_file(topic, file)
         fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", shown))])
         text = f"⚠️ {backend.mark} **{backend.label}** wants to run:\n{fence}\n{shown}\n{fence}"
-        answer = await self._wait(topic, text, ["Allow", "Deny"], accept_text=False)
+        answer = await self.wait(topic, text, ["Allow", "Deny"], accept_text=False)
         logger.info("approval for %s: %s", backend.name, answer)
         if answer == "Allow":
             return ""
         reason = "did not answer within 10 minutes" if answer is None else "denied this command"
         return f"The user {reason}. Do not run it or work around it: tell the user what you could not do."
 
-    async def _wait(self, topic: int, text: str, options: list[str], accept_text: bool) -> str | None:
+    async def wait(self, topic: int, text: str, options: list[str], accept_text: bool,
+                   withdrawn: str = "⌛ Withdrawn: the agent stopped.",
+                   expired: str = "⌛ No answer: taken as a no.") -> str | None:
+        """The option pressed or the text sent, None after 10 minutes. The last two are notes left on the message."""
         future: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
 
         def button(option: str) -> Button:
@@ -80,11 +83,10 @@ class Questions:
             if not future.done():
                 future.set_result(None)
 
-        key = await self._buttons.send(topic, Card(text, rows), on_expire=give_up,
-                                       expired_note="⌛ No answer: taken as a no.")
+        key = await self._buttons.send(topic, Card(text, rows), on_expire=give_up, expired_note=expired)
         try:
             return await future
         finally:
             if self._waiting_for_text.get(topic) is future:
                 del self._waiting_for_text[topic]
-            await self._buttons.close(key, "⌛ Withdrawn: the agent stopped." if future.cancelled() else "")
+            await self._buttons.close(key, withdrawn if future.cancelled() else "")

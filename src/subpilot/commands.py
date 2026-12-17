@@ -9,6 +9,7 @@ from .backends import Backend
 from .buttons import Button, Buttons, Card
 from .config import EFFORTS, Config
 from .engine import Engine
+from .login import Login
 from .paths import Paths
 from .state import Message, State
 from .task_runs import TaskRuns
@@ -29,7 +30,8 @@ Handler = Callable[[Message, str], Awaitable[None]]
 
 class Commands:
     def __init__(self, config: Config, paths: Paths, state: State, engine: Engine, workspace: Workspace,
-                 telegram: Telegram, buttons: Buttons, task_runs: TaskRuns, updates: Updates) -> None:
+                 telegram: Telegram, buttons: Buttons, task_runs: TaskRuns, updates: Updates,
+                 logins: Login) -> None:
         self._config = config
         self._paths = paths
         self._state = state
@@ -39,6 +41,7 @@ class Commands:
         self._buttons = buttons
         self._task_runs = task_runs
         self._updates = updates
+        self._logins = logins
         self._menu: list[tuple[str, str]] = []
         self._own: dict[str, tuple[str, Handler]] = {
             "backend": ("Switch to another agent", self._backend),
@@ -55,6 +58,7 @@ class Commands:
             "skills": ("List the skills", self._skills),
             "mcp": ("List the MCP servers", self._mcp),
             "init": ("Introduce yourself to your assistant", self._init),
+            "login": ("Sign an agent in", self._login),
             "doctor": ("Check the installation", self._doctor),
             "update": ("Update the agents and subpilot", self._update),
             "help": ("List the commands", self._help),
@@ -268,6 +272,14 @@ class Commands:
         for name, server in self._config.mcp_servers.items():
             lines.append(f"{name}: {', '.join(server.agents) if server.agents is not None else 'every agent'}")
         await self._say(message, "\n".join(lines))
+
+    async def _login(self, message: Message, arguments: str) -> None:
+        async def sign_in(name: str) -> Card:
+            self._engine.spawn(self._logins.run(self._engine.backends[name], message.topic))
+            return Card(f"🔑 {self._engine.backends[name].label}: one moment…")
+
+        names = {name: backend.label for name, backend in self._engine.backends.items()}
+        await self._choose(message, arguments, "Which agent signs in?", names, sign_in)
 
     async def _doctor(self, message: Message, arguments: str) -> None:
         async def check() -> None:

@@ -5,7 +5,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from common import answer, emit, log, mode, pause_for, toml_server
+from common import answer, emit, log, login, mode, pause_for, toml_server
 
 
 def main() -> None:
@@ -14,7 +14,11 @@ def main() -> None:
         print("codex-cli 0.178.0")
         return
     if arguments == ["login", "status"]:
-        sys.exit(0)
+        sys.exit(1 if mode("codex") == "logged-out" else 0)
+    if arguments == ["login", "--device-auth"]:
+        login("codex", "1. Open this link\n   \x1b[94mhttps://login.example/device\x1b[0m\n2. Enter this one-time code\n"
+                       "   \x1b[94m6VSI-GCVPT\x1b[0m\n", with_code=False)
+        return
     if arguments == ["update"]:
         return
     prompt = sys.stdin.read()

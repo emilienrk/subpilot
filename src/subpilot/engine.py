@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 WORKING, QUEUED = "👀", "✍"
 _ERROR_CHARS = 800
 _HINTS = {
-    Failure.LOGIN: "Its login has to be renewed on the machine. /doctor shows the command.",
+    Failure.LOGIN: "It has to sign in again: /login",
     Failure.TRANSIENT: "Its service has a problem right now.",
 }
 

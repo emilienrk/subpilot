@@ -6,7 +6,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from common import answer, emit, log, mode, option, pause_for
+from common import answer, emit, log, login, mode, option, pause_for
 
 
 def main() -> None:
@@ -14,7 +14,13 @@ def main() -> None:
     if arguments == ["--version"]:
         print("2.6.0")
         return
+    if arguments[:2] == ["auth", "login"]:
+        login("opencode", "●  Enter code: F421-CE83\n│\n●  https://login.example/device\n│\n◇  Waiting for authorization...",
+              with_code=False)
+        return
     if arguments[0] == "models":
+        if mode("opencode") == "logged-out":
+            return
         print("test/one\ntest/two")
         return
     if arguments == ["upgrade"]:

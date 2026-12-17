@@ -3,7 +3,7 @@
 import json
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from ..agent_files import claude_mcp_config, claude_settings
 from ..run import Failure, Run
@@ -22,6 +22,8 @@ class Claude(Backend):
     live_input = True
     can_fork = True
     expands_commands = True
+    logins: ClassVar = {"Claude": ("auth", "login")}
+    login_takes_code = True
     forwarded = ("compact", "code-review", "security-review", "goal")
     failures = (
         (Failure.LOST, re.compile(r"No conversation found with session ID|prompt is too long", re.I)),
@@ -95,7 +97,7 @@ class Claude(Backend):
             logged_in = json.loads(output).get("loggedIn")
         except (ValueError, AttributeError):
             return "`claude auth status` failed"
-        return "" if logged_in else "not logged in: run `claude` once on the machine, then /login"
+        return "" if logged_in else "not logged in: send /login to the bot"
 
     async def models(self) -> list[str]:
         return ["opus", "sonnet", "haiku", "fable"]

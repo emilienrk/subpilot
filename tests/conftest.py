@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
-from subpilot import engine, intake, live_view, run, turn, updates
+from subpilot import intake, live_view, login, run, turn, updates
 from subpilot.config import BACKENDS, load
 from subpilot.daemon import Daemon
 from subpilot.paths import Paths
@@ -98,6 +98,7 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
     """Short delays, and an environment whose secrets must not reach the agents."""
     monkeypatch.setattr(run, "GRACE_S", 0.4)
     monkeypatch.setattr(turn, "RETRY_DELAY_S", 0.05)
+    monkeypatch.setattr(login, "QUIET_S", 0.1)
     monkeypatch.setattr(intake, "ALBUM_WAIT_S", 0.2)
     monkeypatch.setattr(live_view, "EVERY_S", 0.1)
     monkeypatch.setattr(updates, "_IDLE_CHECK_S", 0.05)
@@ -105,7 +106,6 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SOME_API_KEY", "leak")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "leak")
     monkeypatch.setenv("CLAUDECODE", "1")
-    assert engine
 
 
 @pytest.fixture

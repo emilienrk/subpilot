@@ -2,7 +2,7 @@
 
 import json
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 from ..run import Failure, Run
 from .base import Backend, describe
@@ -14,6 +14,7 @@ class Codex(Backend):
     name = "codex"
     label = "Codex"
     mark = "🌀"
+    logins: ClassVar = {"ChatGPT": ("login", "--device-auth")}
     failures = (
         (Failure.LOST, re.compile(r"no rollout found|thread/resume failed|context.{0,20}(?:window|length)", re.I)),
         (Failure.QUOTA, re.compile(r"usage limit|quota|rate.?limit|\b429\b", re.I)),
@@ -54,7 +55,7 @@ class Codex(Backend):
 
     async def login_problem(self) -> str:
         code, _ = await self.query("login", "status")
-        return "" if code == 0 else "not logged in: run `codex login` on the machine"
+        return "" if code == 0 else "not logged in: send /login to the bot"
 
 
 def _describe_item(item: dict[str, Any]) -> str:

@@ -6,7 +6,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from common import answer, emit, leave_child, log, mode, once, option, pause_for
+from common import answer, emit, leave_child, log, login, mode, once, option, pause_for
 
 
 def result(text: str, session: str, **more: object) -> None:
@@ -19,6 +19,10 @@ def main() -> None:
         return
     if sys.argv[1:] == ["auth", "status"]:
         print(json.dumps({"loggedIn": mode("claude") != "logged-out"}))
+        return
+    if sys.argv[1:] == ["auth", "login"]:
+        login("claude", "Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://login.example/a?b_c=d_e\n"
+                        "Paste code here if prompted > ", with_code=True)
         return
     if sys.argv[1:] == ["update"]:
         sys.exit(1 if mode("claude") == "update-fails" else 0)

@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from typing import Any
+from typing import Any, ClassVar
 
 from ..config import Config
 from ..paths import Paths
@@ -28,6 +28,8 @@ class Agy(Backend):
     mark = "🛸"
     hears_audio = True
     expands_commands = True
+    logins: ClassVar = {"Google": ("login", "--no-browser")}
+    login_takes_code = True
     forwarded = ("compact", "goal", "boost", "swarm")
     blocking_note = "blocking NOT confirmed: ask for `sudo -n true` and press Deny to test it"
     blocking_confirmed = False
@@ -120,7 +122,7 @@ class Agy(Backend):
 
     async def login_problem(self) -> str:
         code, output = await self.query("models")
-        return "" if code == 0 else f"not logged in, run `agy` once on the machine ({output.splitlines()[-1][:120]})"
+        return "" if code == 0 else f"not logged in: send /login to the bot ({output.splitlines()[-1][:120]})"
 
     async def usage(self, reported: Any) -> str:
         code, output = await self.query("usage", "--json")

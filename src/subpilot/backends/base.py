@@ -1,5 +1,6 @@
 """What subpilot needs to know about a CLI. One subclass per agent."""
 
+import asyncio
 import os
 import re
 import shutil
@@ -26,6 +27,8 @@ class Backend(ABC):
     hears_audio: ClassVar[bool] = False
     expands_commands: ClassVar[bool] = False  # runs /commands and /skills itself in unattended mode
     forwarded: ClassVar[tuple[str, ...]] = ()  # the CLI's own commands that are work, not settings
+    logins: ClassVar[dict[str, tuple[str, ...]]]  # account -> the CLI's login command, which prints a link
+    login_takes_code: ClassVar[bool] = False  # the page gives a code to write on the command's stdin
     update_command: ClassVar[tuple[str, ...]] = ("update",)
     blocking_note: ClassVar[str] = "blocking confirmed on the real CLI"
     blocking_confirmed: ClassVar[bool] = True
@@ -76,6 +79,13 @@ class Backend(ABC):
         cwd = self.paths.workspace if self.paths.workspace.is_dir() else None
         env = self.environment(agent_environment(self.config))
         return await capture([binary, *arguments], env=env, cwd=cwd, timeout=timeout)
+
+    async def start(self, *arguments: str) -> asyncio.subprocess.Process:
+        """A command of the CLI to talk with, through pipes."""
+        return await asyncio.create_subprocess_exec(
+            self.find_binary() or self.name, *arguments, cwd=self.paths.workspace, start_new_session=True,
+            env=self.environment(agent_environment(self.config)), stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
 
     async def version(self) -> str:
         """The version number, or "" when the CLI is missing or broken."""
