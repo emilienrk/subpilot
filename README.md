@@ -17,7 +17,7 @@ your phone, and it works on your server.
 ## Requirements
 
 - A Linux machine that stays on, with systemd and git: a small VPS or a home server. No GPU and no open port.
-- A normal user account, not root. A dedicated one is best.
+- A normal user account, [not root](docs/guide.md#the-machine). A dedicated one is best.
 - At least one CLI installed: [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex),
   [Antigravity](https://antigravity.google) or [opencode](https://opencode.ai), with its subscription.
 - A new Telegram bot from [@BotFather](https://t.me/BotFather), and your user id from [@userinfobot](https://t.me/userinfobot).
@@ -47,10 +47,10 @@ Then, in Telegram: `/login` signs your agents in, `/init` introduces you, and yo
 
 `/help` lists them all, with the agent's own commands.
 
-## Settings
+## Going further
 
-Everything is in `~/.subpilot`. The defaults work as they are; [config.example.yaml](config.example.yaml) lists every setting.
-In `workspace/`, edit `SOUL.md` (how it speaks), `USER.md` (who you are), `MEMORY.md` and `skills/`.
+The defaults work as they are. The [guide](docs/guide.md) explains the tasks, the memory, voice, MCP servers and the webhook, and
+[config.example.yaml](config.example.yaml) lists every setting.
 
 ## Security
 

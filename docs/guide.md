@@ -1,0 +1,111 @@
+# Guide
+
+- [The machine](#the-machine)
+- [Agents and conversations](#agents-and-conversations)
+- [Scheduled tasks](#scheduled-tasks)
+- [Memory](#memory)
+- [Settings](#settings)
+- [MCP servers](#mcp-servers)
+- [Voice](#voice)
+- [Webhook](#webhook)
+- [Updates](#updates)
+- [When something is wrong](#when-something-is-wrong)
+
+## The machine
+
+subpilot refuses to run as root. On a new server where you only have root, create an account, then log in as that user:
+
+```bash
+adduser subpilot
+machinectl shell subpilot@      # or connect with SSH: `su` is not enough for systemd user services
+```
+
+Install the CLIs and subpilot from that account. The agents can do everything that it can do, without asking.
+
+## Agents and conversations
+
+The first installed CLI becomes the default: Claude, Antigravity, opencode, then Codex. `/backend` switches at any time.
+
+- A conversation is shared by all the agents. The one you switch to receives the messages that it missed, without a summary. When
+  they are too long, it gets the latest ones and a file with the whole conversation.
+- A conversation goes on until you send `/new`. `/conv` brings back one of the last ten.
+- With Telegram topics, each topic has its own conversation.
+- When a quota runs out in the chat, buttons offer the other agents.
+
+## Scheduled tasks
+
+Ask in your own words: "every Monday at 9, list my meetings". A card shows the task, with buttons to change its agent or delete it.
+`/tasks` shows them all, with their last run.
+
+- A task missed while the machine was off runs once at the next start.
+- A task cut by a restart does not run again by itself. You get a **Run again** button.
+- `fallback` names the agent and the model that take over when the chosen one has no quota left or does not answer.
+
+## Memory
+
+Every agent shares the same files, in `~/.subpilot/workspace`. You can edit them.
+
+| | |
+|---|---|
+| `SOUL.md` | How the assistant speaks |
+| `USER.md` | Who you are |
+| `MEMORY.md` | Everything else worth remembering |
+| `skills/` | Procedures that the agents can follow |
+
+After a long conversation, the active agent looks for lasting facts that you stated. Most of the time there are none. Each change must
+quote your exact words. `/memory` shows the latest ones, and undoes them one by one. `memory_review: false` turns this off.
+
+## Settings
+
+Write only what you change in `~/.subpilot/config.yaml`, then restart with `systemctl --user restart subpilot`:
+
+```yaml
+default_backend: codex
+timezone: Europe/Paris
+fallback: {agent: claude, model: sonnet}
+backends:
+  opencode: {enabled: false}
+```
+
+[config.example.yaml](../config.example.yaml) lists every setting. Secrets go in `~/.subpilot/.env`.
+Set everything here: subpilot does not change the agents' own configuration.
+
+## MCP servers
+
+Declare a server once, and every agent gets it:
+
+```yaml
+mcp_servers:
+  mail:
+    url: https://mail.example/mcp
+    headers: {Authorization: "Bearer ${MAIL_TOKEN}"}   # MAIL_TOKEN is in .env
+```
+
+## Voice
+
+Run the installer again with `SUBPILOT_EXTRAS="tts stt"` before `bash`. `stt` transcribes your voice notes on the machine. `tts`
+speaks the answers: choose when with `voice.replies`.
+
+## Webhook
+
+Other programs on the machine can wake an agent, and you receive its answer. Set `webhook.enabled`, and a `WEBHOOK_SECRET` of at least
+16 characters in `.env`:
+
+```bash
+curl -H "X-Subpilot-Secret: $WEBHOOK_SECRET" -d '{"status": "down"}' http://127.0.0.1:8765/webhook/monitoring
+```
+
+## Updates
+
+The agents update every night. `/update` updates them now, then subpilot. If the new version of subpilot cannot load, the previous one
+is put back. It does not check that the service works after the restart.
+
+## When something is wrong
+
+`/doctor` in Telegram, or `subpilot doctor` on the machine, checks the installation. The logs:
+
+```bash
+journalctl --user -u subpilot -f
+```
+
+To remove subpilot, run `systemctl --user disable --now subpilot`, then delete `~/.subpilot` and `~/.local/bin/subpilot`.
