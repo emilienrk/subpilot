@@ -461,8 +461,7 @@ class Engine:
         await self._telegram.react(message.message_id, None)
 
     async def background(self, prompt: str, kind: str, recorded: str, backend: str | None = None,
-                         topic: int = 0, replace_if_exhausted: bool = True,
-                         on_start: Callable[[str], None] | None = None) -> BackgroundAnswer:
+                         topic: int = 0, on_start: Callable[[str], None] | None = None) -> BackgroundAnswer:
         """Run in a fresh conversation, with at most one explicit fallback for tasks and webhooks."""
         async def attempt(name: str, model: str | None) -> Turn:
             await asyncio.to_thread(self._workspace.prepare)
@@ -475,7 +474,7 @@ class Engine:
         async with self._background_lock:
             name = backend or self._state.active_backend
             model = self._state.model_for(name)
-            fallback = self._config.fallback if replace_if_exhausted and kind in ("task", "webhook") else None
+            fallback = self._config.fallback if kind in ("task", "webhook") else None
             notice = ""
             turn = None
             if name not in self.installed:
@@ -493,6 +492,8 @@ class Engine:
                     notice += f" Fallback {fallback.agent} is not installed."
                 else:
                     notice += f" Fallback: {self.backends[fallback.agent].label} ({fallback.model})."
+                    if turn and turn.actions:
+                        prompt = prompts.FALLBACK.format(actions="\n".join(turn.actions), prompt=prompt)
                     turn = await attempt(fallback.agent, fallback.model)
             if turn is None:
                 raise AgentUnavailable(notice)

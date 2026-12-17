@@ -39,6 +39,9 @@ def main() -> None:
     emit({"type": "item.started", "item": {**call, "exit_code": None, "status": "in_progress"}})
     pause_for({"slow": 60, "steer": 1.5}.get(current, 0.05))
     emit({"type": "item.completed", "item": {**call, "exit_code": 0, "status": "completed"}})
+    if current == "quota-after-action":
+        emit({"type": "turn.failed", "error": {"message": "Quota exceeded"}})
+        sys.exit(1)
     if current == "steer" and "while you were working" not in prompt:
         pause_for(20)
     text = answer(prompt, toml_server(Path(".codex/config.toml").read_text()))

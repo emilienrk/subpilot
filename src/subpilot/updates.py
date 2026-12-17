@@ -52,8 +52,7 @@ class Updates:
             return f"❌ {backend.label}: update failed: {output[-300:]}"
         if after == before:
             return f"✓ {backend.label} {after}: up to date"
-        turn = (await self._engine.background(prompts.SMOKE_TEST, "check", "[update check]", backend.name,
-                                              replace_if_exhausted=False)).turn
+        turn = (await self._engine.background(prompts.SMOKE_TEST, "check", "[update check]", backend.name)).turn
         if turn.ok and "OK" in turn.text.upper():
             return f"✓ {backend.label} {before} → {after}: works"
         problem = turn.text if turn.ok else turn.run.error

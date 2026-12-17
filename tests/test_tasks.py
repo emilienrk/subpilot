@@ -85,6 +85,19 @@ async def test_pinned_agent(bot: Harness) -> None:
     assert bot.calls()[0]["agent"] == "codex"
 
 
+@pytest.mark.parametrize("kind", ["task", "webhook"])
+async def test_fallback_receives_completed_actions_but_checks_never_switch(bot: Harness, kind: str) -> None:
+    bot.configure(fallback={"agent": "claude", "model": "opus"})
+    bot.mode("codex", "quota-after-action")
+    await bot.start()
+    answer = await bot.daemon.engine.background("SAY resumed", kind, "job", "codex")
+    assert answer.turn.ok and answer.turn.text == "resumed"
+    prompt = bot.calls("claude")[0]["prompt"]
+    assert "✓ shell" in prompt and "ls projects" in prompt and "before repeating" in prompt
+    check = await bot.daemon.engine.background("Reply with OK", "check", "check", "codex")
+    assert not check.turn.ok and len(bot.calls("claude")) == 1
+
+
 async def test_last_run_tracks_fallback_and_delivery_across_restart(bot: Harness,
                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     bot.configure(fallback={"agent": "codex", "model": "test"})

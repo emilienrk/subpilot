@@ -99,6 +99,7 @@ class Turn:
             self.on_session(None)
             await self._attempt(self.prompt())
         elif self.failure is Failure.TRANSIENT:
+            self._earlier_actions.extend(self.run.actions)
             await asyncio.sleep(RETRY_DELAY_S)
             await self._attempt(self.prompt())
         if self.ok and self.backend.leaked_reasoning(self.run):
