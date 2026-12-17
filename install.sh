@@ -33,7 +33,7 @@ main() {
 
     echo "→ Installing the dependencies"
     for extra in ${SUBPILOT_EXTRAS:-}; do extras+=(--extra "$extra"); done
-    uv sync --quiet --no-dev --inexact --project "$app" ${extras[@]+"${extras[@]}"}
+    uv sync --python 3.14 --quiet --no-dev --inexact --project "$app" ${extras[@]+"${extras[@]}"}
     ln -sf "$app/.venv/bin/subpilot" "$bin/subpilot"
     echo "✓ The subpilot command is in $bin"
 

@@ -25,7 +25,8 @@ services your assistant needs. Install and sign in to the CLIs under that accoun
 curl -fsSL https://raw.githubusercontent.com/emilienrk/subpilot/main/install.sh | bash
 ```
 
-It installs [uv](https://docs.astral.sh/uv/) if needed, clones this repository into `~/.subpilot/app`, adds the `subpilot` command to
+It installs [uv](https://docs.astral.sh/uv/) if needed, uses Python 3.14 with or without voice support,
+clones this repository into `~/.subpilot/app`, adds the `subpilot` command to
 `~/.local/bin`, asks for the bot token and your Telegram user id, and starts the service. With `TELEGRAM_BOT_TOKEN` and
 `TELEGRAM_ALLOWED_USER_ID` in the environment, it asks nothing. `SUBPILOT_EXTRAS="tts stt"` adds voice.
 
