@@ -59,7 +59,8 @@ class Daemon:
         self.updates = Updates(self.engine, self.telegram, self.state)
         self.task_runs = TaskRuns(config, self.engine, self.telegram, self.buttons, self.delivery,
                                   {REVIEW: self.review.run, UPDATES: self.updates.nightly})
-        self.scheduler = self.task_runs.scheduler = Scheduler(paths.tasks, config.tz, self.task_runs.run)
+        self.scheduler = self.task_runs.scheduler = Scheduler(paths.tasks, config.tz, self.task_runs.run,
+                                                              self.task_runs.interrupted)
         self.commands = Commands(config, paths, self.state, self.engine, self.workspace, self.telegram, self.buttons,
                                  self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions))
         self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message, self.buttons.press)

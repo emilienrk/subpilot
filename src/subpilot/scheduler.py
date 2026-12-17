@@ -1,7 +1,4 @@
-"""Scheduled tasks: tasks.json, and the loop that runs each task when it is due.
-
-A task keeps its due date until it has run: a run missed or cut short by a stop of the daemon happens once at the next
-start."""
+"""Scheduled tasks: catch up missed runs, but never replay an interrupted run automatically."""
 
 import asyncio
 import logging
@@ -31,6 +28,7 @@ class Task:
     backend: str | None = None  # None: the one active at each run
     topic: int = 0
     builtin: bool = False
+    running: bool = False
 
     @property
     def once(self) -> bool:
@@ -56,10 +54,12 @@ def _date(schedule: str) -> datetime | None:
 
 
 class Scheduler:
-    def __init__(self, path: Path, tz: ZoneInfo, run: Callable[[Task], Awaitable[None]]) -> None:
+    def __init__(self, path: Path, tz: ZoneInfo, run: Callable[[Task], Awaitable[None]],
+                 interrupted: Callable[[Task], Awaitable[None]]) -> None:
         self._path = path
         self._tz = tz
         self._run = run
+        self._interrupted = interrupted
         self.tasks = [Task(**task) for task in read_json(path, [])]
         self._running: dict[str, asyncio.Task[None]] = {}
         self._changed = asyncio.Event()
@@ -121,6 +121,12 @@ class Scheduler:
         return True
 
     async def loop(self) -> None:
+        for task in list(self.tasks):
+            if task.running:
+                self._advance(task)
+                await self._interrupted(task)
+                task.running = False
+                self._save()
         while True:
             now = time.time()
             for task in [task for task in self.tasks if task.next_run is not None and task.next_run <= now]:
@@ -136,18 +142,24 @@ class Scheduler:
                 continue
 
     async def _run_logged(self, task: Task) -> None:
+        task.running = True
+        self._save()
         try:
             await self._run(task)
         except Exception:
             logger.exception("task %s failed", task.name)
         finally:
             del self._running[task.id]
-        if task.next_run is None or task.next_run > time.time():
-            return  # paused meanwhile, or run by hand before its time
-        if task.once:
+        task.running = False
+        if task.once and (task.next_run is None or task.next_run <= time.time()):
             self.delete(task)
         else:
-            self.resume(task)
+            self._advance(task)
+            self._save()
+
+    def _advance(self, task: Task) -> None:
+        if task.next_run is not None and task.next_run <= time.time():
+            task.next_run = None if task.once else next_time(task.schedule, self._tz, time.time())
 
     async def shutdown(self) -> None:
         for running in list(self._running.values()):

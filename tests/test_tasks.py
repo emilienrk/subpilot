@@ -77,19 +77,30 @@ async def test_missed_run_happens_once_at_startup(bot: Harness) -> None:
     assert bot.daemon.scheduler.find(once.id) is None
 
 
-async def test_task_cut_by_a_restart_runs_again(bot: Harness) -> None:
+@pytest.mark.parametrize("once", [False, True])
+async def test_task_cut_by_a_restart_needs_confirmation(bot: Harness, once: bool) -> None:
     bot.mode("claude", "slow")
     await bot.start()
     task = add(bot, "SAY the news")
+    if once:
+        task.schedule = "2001-09-09 01:46"
     task.next_run = PAST
     bot.daemon.scheduler._save()
     await bot.until(bot.calls)
     await bot.stop()
     bot.mode("claude", "ok")
     await bot.start()
+    await bot.shows("was interrupted")
+    assert len(bot.calls()) == 1
+    assert (bot.daemon.scheduler.get(task.id).next_run is None) is once
+    bot.telegram.press("Run again")
     await bot.shows("the news")
     await bot.until(lambda: not bot.daemon.scheduler._running)
-    assert len(bot.calls()) == 2 and (bot.daemon.scheduler.get(task.id).next_run or 0) > time.time()
+    assert len(bot.calls()) == 2
+    if once:
+        assert bot.daemon.scheduler.find(task.id) is None
+    else:
+        assert (bot.daemon.scheduler.get(task.id).next_run or 0) > time.time()
 
 
 async def test_tasks_command(bot: Harness) -> None:

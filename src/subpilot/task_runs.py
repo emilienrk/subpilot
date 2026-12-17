@@ -1,15 +1,17 @@
 """What happens when a scheduled task runs, and the Telegram cards that show tasks."""
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from . import prompts
 from .buttons import Button, Buttons, Card
 from .config import Config
-from .delivery import SILENT, Delivery
+from .delivery import RETRY_S, SILENT, Delivery
 from .engine import Engine
 from .scheduler import Scheduler, Task
-from .telegram import Telegram
+from .telegram import Telegram, TelegramError
 
 REVIEW, UPDATES = "review", "updates"
 
@@ -24,6 +26,25 @@ class TaskRuns:
         self._delivery = delivery
         self._builtins = builtins
         self.scheduler: Scheduler  # set by the daemon: each needs the other
+
+    async def interrupted(self, task: Task) -> None:
+        text = f"⚠️ Task “{task.name}” was interrupted. Its actions may already have happened."
+        while True:
+            try:
+                await self._buttons.send(task.topic, Card(text, [[self._run_button(task, text, "Run again")]]))
+                return
+            except TelegramError as error:
+                logging.getLogger(__name__).warning("interruption notice failed: %s", error)
+                await asyncio.sleep(RETRY_S)
+
+    def _run_button(self, task: Task, text: str, label: str) -> Button:
+        async def run_now() -> Card:
+            if task not in self.scheduler.tasks:
+                return Card("Task no longer exists.")
+            started = self.scheduler.start(task)
+            return Card(f"{text}\n\n" + ("▶️ Started." if started else "It is already running."))
+
+        return Button(label, run_now)
 
     async def run(self, task: Task) -> None:
         """Run a task once. The user hears of every failure."""
@@ -86,10 +107,6 @@ class TaskRuns:
         async def keep() -> Card:
             return Card(text)
 
-        async def run_now() -> Card:
-            started = self.scheduler.start(task)
-            return Card(f"{text}\n\n" + ("▶️ Started." if started else "It is already running."))
-
         async def toggle() -> Card:
             if task.next_run is None:
                 self.scheduler.resume(task)
@@ -107,7 +124,8 @@ class TaskRuns:
         first = [] if task.builtin else [Button("Agent", choose_agent), Button("Delete", delete)]
         rows = [[*first, Button("OK", keep)]]
         if full:
-            rows.insert(0, [Button("Run now", run_now), Button("Resume" if task.next_run is None else "Pause", toggle)])
+            rows.insert(0, [self._run_button(task, text, "Run now"),
+                            Button("Resume" if task.next_run is None else "Pause", toggle)])
         return Card(text, rows)
 
     def _agent_card(self, task: Task, heading: str, full: bool) -> Card:
