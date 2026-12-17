@@ -128,10 +128,11 @@ class Commands:
             await self._say(message, "Usage: /btw <question>")
             return
         message.text = arguments
+        message.conversation_id = self._state.topic(message.topic).current.id
         self._engine.spawn(self._engine.side_question(message))
 
     async def _retry(self, message: Message, arguments: str) -> None:
-        last = self._state.topic(message.topic).last_messages
+        last = self._state.topic(message.topic).current.last_messages
         if last:
             await self._engine.submit(list(last))
         else:

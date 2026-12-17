@@ -3,6 +3,7 @@
 import pytest
 
 from subpilot.config import BACKENDS
+from subpilot.state import PAST_CONVERSATIONS, Topic
 
 from .conftest import Harness
 from .fake_telegram import USER
@@ -277,6 +278,51 @@ async def test_new_and_conv(bot: Harness) -> None:
     bot.telegram.say("more")
     await bot.shows("ECHO more")
     assert bot.calls()[-1]["session"] == cats.sessions["claude"].id
+    await bot.idle()
+    await bot.stop()
+    await bot.start()
+    bot.telegram.say("/backend codex")
+    bot.telegram.say("continue")
+    await bot.shows("ECHO continue")
+    prompt = bot.calls()[-1]["prompt"]
+    assert "about cats" in prompt and "dogs" not in prompt
+
+
+async def test_new_while_running_keeps_turn_and_retry_separate(bot: Harness) -> None:
+    bot.mode("claude", "steer")
+    await bot.start()
+    bot.telegram.say("old")
+    await bot.until(bot.calls)
+    bot.telegram.say("/new")
+    await bot.shows("New conversation.")
+    bot.telegram.say("/retry")
+    await bot.shows("nothing to run again")
+    bot.telegram.say("fresh")
+    await bot.until(lambda: bot.daemon.engine.queue)
+    bot.mode("claude", "ok")
+    await bot.shows("ECHO fresh")
+    await bot.idle()
+    first, second = bot.calls()
+    assert "old" in first["prompt"] and "old" not in second["prompt"] and second["session"] is None
+    bot.telegram.say("/conv")
+    await bot.shows("Go back to:")
+    bot.telegram.press(next(label for label in bot.telegram.labels() if "old" in label))
+    await bot.shows("Back to: old")
+    bot.telegram.say("/retry")
+    await bot.until(lambda: len(bot.calls()) == 3)
+    assert bot.calls()[-1]["prompt"].endswith("old")
+
+
+def test_resume_oldest_at_capacity() -> None:
+    topic = Topic()
+    for number in range(PAST_CONVERSATIONS):
+        topic.current.title = str(number)
+        topic.start_conversation()
+    topic.current.title = "newest"
+    oldest = topic.past[-1]
+    topic.resume(oldest)
+    assert topic.current is oldest and topic.past[0].title == "newest"
+    assert len(topic.past) == PAST_CONVERSATIONS
 
 
 @pytest.mark.parametrize(("agent", "forks"), [("claude", True), ("opencode", True), ("agy", False), ("codex", False)])
@@ -357,7 +403,7 @@ async def test_history_keeps_the_full_text(bot: Harness) -> None:
     bot.telegram.say("hello")
     await bot.shows("ECHO hello")
     await bot.idle()
-    exchange, = bot.daemon.history.conversation(0, 0)
+    exchange, = bot.daemon.history.conversation(bot.daemon.state.topic(0).current.id)
     assert (exchange.user, exchange.answer, exchange.backend) == ("hello", "ECHO hello", "claude")
 
 

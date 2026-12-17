@@ -18,6 +18,7 @@ class Exchange:
     backend: str
     user: str
     answer: str
+    conversation_id: str = ""
 
 
 class History:
@@ -46,8 +47,8 @@ class History:
                 except (ValueError, TypeError):
                     continue
 
-    def conversation(self, topic: int, since: float) -> list[Exchange]:
-        return [e for e in self._tail() if e.kind == "chat" and e.topic == topic and e.at >= since]
+    def conversation(self, identifier: str) -> list[Exchange]:
+        return [e for e in self._tail() if e.kind == "chat" and e.conversation_id == identifier]
 
     def said_since(self, since: float) -> list[Exchange]:
         """What the user and the agents said to each other, scheduled tasks and webhooks excluded."""

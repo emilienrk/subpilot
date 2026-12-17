@@ -65,7 +65,6 @@ class Engine:
             state.active_backend = default if default in installed else next(iter(installed))
         self.queue: list[Message] = []
         self.current: Turn | None = None
-        self._current_conversation: Conversation | None = None
         self._taken: list[Message] = []  # the messages of the current turn
         self._joined_texts: list[str] = []  # those that joined it after it began
         self._stop_requested = False  # also covers a turn that is still being prepared
@@ -87,6 +86,12 @@ class Engine:
 
     async def submit(self, messages: list[Message]) -> None:
         """Queue messages. During a turn of the same conversation, they join that turn."""
+        for message in messages:
+            if not message.conversation_id:
+                conversation = self._state.topic(message.topic).current
+                message.conversation_id = conversation.id
+                if not conversation.title:
+                    conversation.title = " ".join(message.text.split())[:60] or "Attachment"
         self.queue += messages
         self._save_pending()
         if self._start_worker():
@@ -123,7 +128,7 @@ class Engine:
 
     def _can_join(self, message: Message, turn: Turn) -> bool:
         return (not message.as_is and not (self._taken and self._taken[0].as_is) and message.topic == turn.topic
-                and self._state.topic(message.topic).current is self._current_conversation
+                and message.conversation_id == turn.conversation_id
                 and self._state.active_backend == turn.backend.name)
 
     def _take_waiting(self, turn: Turn) -> list[Message]:
@@ -160,7 +165,8 @@ class Engine:
         while self.queue:
             first = self.queue.pop(0)
             batch = [first]
-            while not first.as_is and self.queue and self.queue[0].topic == first.topic and not self.queue[0].as_is:
+            while (not first.as_is and self.queue and not self.queue[0].as_is
+                   and self.queue[0].conversation_id == first.conversation_id):
                 batch.append(self.queue.pop(0))
             self._taken, self._joined_texts, self._stop_requested = batch, [], False
             try:
@@ -209,13 +215,12 @@ class Engine:
     # ── a chat turn ──
 
     async def _chat_turn(self, topic: int) -> None:
-        conversation = self._current_conversation = self._state.topic(topic).current
+        conversation = self._state.topic(topic).conversation(self._taken[0].conversation_id)
         backend = self.backends[self._state.active_backend]
         messages = self._taken
         await self._react(messages, WORKING)
         text = await self._compose(messages, backend)
-        conversation.title = conversation.title or " ".join(text.split())[:60]
-        self._state.topic(topic).last_messages = messages  # the same list: messages that join are retried too
+        conversation.last_messages = messages  # the same list: messages that join are retried too
         self._save_pending()
         await asyncio.to_thread(self._workspace.prepare)
         session = conversation.sessions.get(backend.name)
@@ -232,11 +237,12 @@ class Engine:
         def prompt() -> str:
             if messages[0].as_is:
                 return text
-            return "\n\n".join([*self._context(topic, backend.name, conversation), text, *self._joined_texts])
+            return "\n\n".join([*self._context(backend.name, conversation), text, *self._joined_texts])
 
         turn = self._turn(backend, topic, prompt, self._state.model_for(backend.name),
                           session.id if session else None)
         turn.in_chat = True
+        turn.conversation_id = conversation.id
         turn.on_session = on_session
         turn.take_messages = lambda: self._join_after_pause(turn)
         turn.on_ready = lambda: self._offer_waiting(turn)
@@ -271,10 +277,10 @@ class Engine:
             self._state.usage[turn.backend.name] = turn.run.usage
             self._state.save()
 
-    def _context(self, topic: int, backend: str, conversation: Conversation) -> list[str]:
+    def _context(self, backend: str, conversation: Conversation) -> list[str]:
         """What opens a message: changed memory files, the exchanges this agent missed, and the time."""
         session = conversation.sessions.get(backend)
-        exchanges = self._history.conversation(topic, conversation.started)
+        exchanges = self._history.conversation(conversation.id)
         if session is not None:
             exchanges = missed_by(backend, exchanges)
         blocks = [self._workspace.memory_changes(session.seen)] if session is not None else []
@@ -287,7 +293,7 @@ class Engine:
         """The active agent has not seen the latest exchanges of this conversation."""
         conversation = self._state.topic(topic).current
         backend = self._state.active_backend
-        exchanges = self._history.conversation(topic, conversation.started)
+        exchanges = self._history.conversation(conversation.id)
         return bool(exchanges if backend not in conversation.sessions else missed_by(backend, exchanges))
 
     async def _compose(self, messages: list[Message], backend: Backend) -> str:
@@ -315,7 +321,8 @@ class Engine:
     def _record(self, turn: Turn, kind: str, user: str) -> None:
         if turn.ok or turn.text:
             answer = turn.text if turn.ok else f"{turn.text}\n[interrupted]"
-            self._history.append(Exchange(time.time(), kind, turn.topic, turn.backend.name, user, answer))
+            self._history.append(Exchange(time.time(), kind, turn.topic, turn.backend.name, user, answer,
+                                          turn.conversation_id))
 
     def footer(self, turn: Turn, label: str = "") -> str:
         return " · ".join(part for part in (f"{turn.backend.mark} {turn.backend.label}", label,
@@ -392,7 +399,7 @@ class Engine:
 
     async def side_question(self, message: Message) -> None:
         """/btw: answered now, in a copy of the conversation when the agent can make one."""
-        conversation = self._state.topic(message.topic).current
+        conversation = self._state.topic(message.topic).conversation(message.conversation_id)
         backend = self.backends[self._state.active_backend]
         session = conversation.sessions.get(backend.name) if backend.can_fork else None
         question = await self._compose([message], backend)
@@ -400,12 +407,13 @@ class Engine:
         def prompt() -> str:
             if turn.fork:
                 return prompts.SIDE_FORK.format(question=question)
-            exchanges = self._history.conversation(message.topic, conversation.started)[-RECENT_EXCHANGES:]
+            exchanges = self._history.conversation(conversation.id)[-RECENT_EXCHANGES:]
             return prompts.SIDE_FRESH.format(exchanges=as_text(exchanges) or "(none)", question=question)
 
         turn = self._turn(backend, message.topic, prompt, self._state.model_for(backend.name),
                           session.id if session else None, fork=session is not None)
         turn.in_chat = True
+        turn.conversation_id = conversation.id
         await self._telegram.react(message.message_id, WORKING)
         await asyncio.to_thread(self._workspace.prepare)
         await self._execute(turn)

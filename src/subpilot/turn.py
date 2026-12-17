@@ -28,6 +28,7 @@ class Turn:
     session: str | None = None
     fork: bool = False
     in_chat: bool = False  # the user is waiting for it, unlike a task
+    conversation_id: str = ""
     on_session: Callable[[str | None], None] = lambda session: None
     on_ready: Callable[[], None] = lambda: None  # the agent runs: messages can join from now on
     # Takes the messages that wait to join the turn, as one text ("" when there is none).

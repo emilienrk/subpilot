@@ -35,6 +35,7 @@ class Message:
     voices: list[str] = field(default_factory=list)
     quoted: str = ""
     as_is: bool = False  # a command for the CLI: sent alone, with nothing around it
+    conversation_id: str = ""
 
 
 @dataclass
@@ -46,21 +47,29 @@ class Session:
 
 @dataclass
 class Conversation:
+    id: str = field(default_factory=lambda: secrets.token_hex(8))
     started: float = field(default_factory=time.time)
     title: str = ""
     sessions: dict[str, Session] = field(default_factory=dict)
+    last_messages: list[Message] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Conversation":
         sessions = {name: Session(**session) for name, session in data["sessions"].items()}
-        return cls(**{**data, "sessions": sessions})
+        messages = [Message(**message) for message in data["last_messages"]]
+        return cls(**{**data, "sessions": sessions, "last_messages": messages})
 
 
 @dataclass
 class Topic:
     current: Conversation = field(default_factory=Conversation)
     past: list[Conversation] = field(default_factory=list)
-    last_messages: list[Message] = field(default_factory=list)  # what /retry runs again
+
+    def conversation(self, identifier: str) -> Conversation:
+        for conversation in (self.current, *self.past):
+            if conversation.id == identifier:
+                return conversation
+        raise ValueError("This conversation is no longer available.")
 
     def start_conversation(self) -> Conversation:
         if self.current.title:
@@ -69,14 +78,13 @@ class Topic:
         return self.current
 
     def resume(self, conversation: Conversation) -> None:
-        self.start_conversation()
         self.past.remove(conversation)
+        self.start_conversation()
         self.current = conversation
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Topic":
-        return cls(Conversation.from_dict(data["current"]), [Conversation.from_dict(past) for past in data["past"]],
-                   [Message(**message) for message in data["last_messages"]])
+        return cls(Conversation.from_dict(data["current"]), [Conversation.from_dict(past) for past in data["past"]])
 
 
 class State:
