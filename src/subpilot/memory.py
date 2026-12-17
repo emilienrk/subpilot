@@ -1,8 +1,6 @@
 """Validate quoted memory changes and undo individual entries."""
 
-import contextlib
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,12 +24,20 @@ def contents(workspace: Path) -> dict[str, str]:
 
 def proposals(answer: str) -> list[object]:
     """The array of changes in an agent's answer, which may be fenced or surrounded by text."""
-    for start in re.finditer(r"\[", answer):
-        with contextlib.suppress(ValueError):
-            found: list[object] = json.JSONDecoder().raw_decode(answer, start.start())[0]
-            if all(isinstance(item, dict) for item in found):
-                return found
-    raise ValueError(f"no array of changes in the answer: {answer[:200]!r}")
+    found: list[list[object]] = []
+    position = 0
+    while (start := answer.find("[", position)) >= 0:
+        try:
+            array, position = json.JSONDecoder().raw_decode(answer, start)
+        except ValueError:
+            position = start + 1
+            continue
+        if all(isinstance(item, dict) for item in array):
+            found.append(array)
+    changes = [array for array in found if array]
+    if not found or len(changes) > 1:
+        raise ValueError(f"{len(changes)} arrays of changes in the answer: {answer[:200]!r}")
+    return changes[0] if changes else []
 
 
 def _quotes(evidence: object, messages: dict[str, str]) -> str:

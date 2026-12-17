@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from subpilot.history import Exchange
-from subpilot.memory import apply, contents, undo
+from subpilot.memory import apply, contents, proposals, undo
 from subpilot.review import QUIET_S
 
 from .conftest import Harness
@@ -91,6 +91,15 @@ async def test_review_retries_invalid_output_and_protects_edited_entry(bot: Harn
     bot.telegram.press("Undo 1")
     await bot.shows("changed since")
     assert "Cat: Luna" in memory.read_text() and "My pet." in memory.read_text()
+
+
+def test_proposals_in_an_answer_with_text() -> None:
+    changes = [proposal("", "Cat: Pixel")]
+    assert proposals(f"Often [] or [1]. Here:\n```json\n{json.dumps(changes)}\n```") == changes
+    assert proposals("Nothing to keep: []") == []
+    for unclear in ("Nothing to keep.", f"{json.dumps(changes)} or {json.dumps(changes)}"):
+        with pytest.raises(ValueError, match="arrays of changes"):
+            proposals(unclear)
 
 
 async def test_review_gives_up_after_three_failures(bot: Harness) -> None:
