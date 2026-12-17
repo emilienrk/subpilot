@@ -2,6 +2,7 @@
 
 A conversation belongs to one Telegram topic (0 outside topics) and holds one CLI session per agent."""
 
+import secrets
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -21,6 +22,7 @@ class Answer:
     reply_to: int | None
     speech: str
     audio: str = ""
+    id: str = field(default_factory=lambda: secrets.token_hex(8))
 
 
 @dataclass

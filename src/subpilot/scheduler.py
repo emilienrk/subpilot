@@ -28,7 +28,10 @@ class Task:
     backend: str | None = None  # None: the one active at each run
     topic: int = 0
     builtin: bool = False
-    running: bool = False
+    last_started: float = 0
+    last_agent: str = ""
+    last_result: str = ""
+    delivery: str = ""
 
     @property
     def once(self) -> bool:
@@ -122,10 +125,10 @@ class Scheduler:
 
     async def loop(self) -> None:
         for task in list(self.tasks):
-            if task.running:
+            if task.last_result == "running":
                 self._advance(task)
                 await self._interrupted(task)
-                task.running = False
+                task.last_result = "interrupted"
                 self._save()
         while True:
             now = time.time()
@@ -141,16 +144,21 @@ class Scheduler:
             except TimeoutError:
                 continue
 
-    async def _run_logged(self, task: Task) -> None:
-        task.running = True
+    def begin(self, task: Task, agent: str) -> None:
+        task.last_started = time.time()
+        task.last_agent = agent
+        task.last_result = "running"
+        task.delivery = ""
         self._save()
+
+    async def _run_logged(self, task: Task) -> None:
         try:
             await self._run(task)
         except Exception:
+            task.last_result = "failed"
             logger.exception("task %s failed", task.name)
         finally:
             del self._running[task.id]
-        task.running = False
         if task.once and (task.next_run is None or task.next_run <= time.time()):
             self.delete(task)
         else:

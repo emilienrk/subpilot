@@ -57,7 +57,7 @@ class Daemon:
         self.questions = Questions(self.buttons)
         self.review = MemoryReview(paths, self.state, self.history, self.engine, self.buttons)
         self.updates = Updates(self.engine, self.telegram, self.state)
-        self.task_runs = TaskRuns(config, self.engine, self.telegram, self.buttons, self.delivery,
+        self.task_runs = TaskRuns(config, self.engine, self.state, self.buttons, self.delivery,
                                   {REVIEW: self.review.run, UPDATES: self.updates.nightly})
         self.scheduler = self.task_runs.scheduler = Scheduler(paths.tasks, config.tz, self.task_runs.run,
                                                               self.task_runs.interrupted)

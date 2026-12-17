@@ -26,12 +26,12 @@ class MemoryReview:
         self._engine = engine
         self._buttons = buttons
 
-    async def run(self) -> None:
-        """Nothing happens when nothing was said since the last review. Raises RuntimeError when the agent fails."""
+    async def run(self) -> tuple[bool, bool]:
+        """Return success and whether a review notice was sent."""
         started = time.time()
         exchanges = self._history.said_since(self._state.last_review)
         if not exchanges:
-            return
+            return True, False
         source = self._paths.home / "review-exchanges.txt"
         write_atomic(source, as_text(exchanges, _EXCHANGE_CHARS), 0o600)
         self._back_up()
@@ -45,10 +45,12 @@ class MemoryReview:
         if answer.turn.ok:
             self._state.last_review = started
             self._state.save()
-        if self._digest() != before:
+        changed = self._digest() != before
+        if changed:
             await self._report(answer.turn.text)
         if not answer.turn.ok:
             raise RuntimeError("stopped" if answer.turn.stopped else answer.turn.run.error)
+        return True, changed
 
     async def _report(self, summary: str) -> None:
         async def undo() -> Card:

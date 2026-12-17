@@ -11,17 +11,18 @@ from .config import Config
 from .delivery import RETRY_S, SILENT, Delivery
 from .engine import Engine
 from .scheduler import Scheduler, Task
-from .telegram import Telegram, TelegramError
+from .state import State
+from .telegram import TelegramError
 
 REVIEW, UPDATES = "review", "updates"
 
 
 class TaskRuns:
-    def __init__(self, config: Config, engine: Engine, telegram: Telegram, buttons: Buttons, delivery: Delivery,
-                 builtins: dict[str, Callable[[], Awaitable[None]]]) -> None:
+    def __init__(self, config: Config, engine: Engine, state: State, buttons: Buttons, delivery: Delivery,
+                 builtins: dict[str, Callable[[], Awaitable[tuple[bool, bool] | None]]]) -> None:
         self._config = config
         self._engine = engine
-        self._telegram = telegram
+        self._state = state
         self._buttons = buttons
         self._delivery = delivery
         self._builtins = builtins
@@ -48,20 +49,32 @@ class TaskRuns:
 
     async def run(self, task: Task) -> None:
         """Run a task once. The user hears of every failure."""
+        agent = "installed CLIs" if task.id == UPDATES else task.backend or self._state.active_backend
+        self.scheduler.begin(task, agent)
         try:
             if task.builtin:
-                await self._builtins[task.id]()
+                outcome = await self._builtins[task.id]()
+                if outcome is None:
+                    task.last_result = "check completed"
+                else:
+                    worked, notified = outcome
+                    task.last_result = "succeeded" if worked else "failed"
+                    if notified:
+                        task.delivery = "sent"
             else:
                 await self._run_prompt(task)
         except Exception as error:
-            await self._telegram.send(task.topic, f"❌ Task “{task.name}” failed: {type(error).__name__}: {error}")
+            text = f"❌ Task “{task.name}” failed: {type(error).__name__}: {error}"
+            task.delivery = self._delivery.answer(task.topic, text)
             raise
 
     async def _run_prompt(self, task: Task) -> None:
         prompt = prompts.TASK.format(name=task.name, schedule=task.schedule, prompt=task.prompt)
-        answer = await self._engine.background(prompt, "task", f"[task {task.name}] {task.prompt}", task.backend,
+        answer = await self._engine.background(prompt, "task", f"[task {task.name}] {task.prompt}", task.last_agent,
                                                topic=task.topic)
         turn = answer.turn
+        task.last_agent = turn.backend.name
+        task.last_result = "succeeded" if turn.ok else "stopped" if turn.stopped else "failed"
         if turn.ok and turn.text.strip() == SILENT:
             return
         footer = self._engine.footer(turn, f"⏰ {task.name}")
@@ -71,7 +84,7 @@ class TaskRuns:
             text = "🛑 Stopped."
         else:
             text = f"{answer.notice}\n{self._engine.failure_text(turn)}".strip()
-        self._delivery.answer(task.topic, text, footer)
+        task.delivery = self._delivery.answer(task.topic, text, footer)
 
     # ── cards ──
 
@@ -95,9 +108,17 @@ class TaskRuns:
                     [*rows, [Button("OK", close)]] if rows else [])
 
     def _when(self, task: Task) -> str:
-        if task.next_run is None:
-            return f"`{task.schedule}`, paused"
-        return f"`{task.schedule}`, next {datetime.fromtimestamp(task.next_run, self._config.tz):%a %d %b %H:%M}"
+        upcoming = "paused" if task.next_run is None else (
+            f"next {datetime.fromtimestamp(task.next_run, self._config.tz):%a %d %b %H:%M}")
+        line = f"`{task.schedule}`, {upcoming}\nLast: "
+        if not task.last_started:
+            return line + "never"
+        started = datetime.fromtimestamp(task.last_started, self._config.tz)
+        delivery = "no message" if not task.delivery else (
+            "delivery pending" if self._delivery.pending(task.delivery) else "delivered")
+        if task.last_result == "check completed":
+            delivery = "individual results unknown"
+        return f"{line}{started:%Y-%m-%d %H:%M %Z} · {task.last_agent} · {task.last_result} · {delivery}"
 
     def _card(self, task: Task, heading: str = "⏰ Task", full: bool = True) -> Card:
         agent = self._engine.backends[task.backend].label if task.backend in self._engine.backends else "the active one"

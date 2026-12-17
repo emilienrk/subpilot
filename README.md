@@ -65,6 +65,10 @@ question during a turn), `/tasks`, `/verbose`, `/status`, `/login`, `/update`. S
 `/code_review`, `/goal`…) are in the menu too. Commands that configure a single agent are refused: subpilot is the only place
 where settings live, and it never touches the agents' own configuration.
 
+`/tasks` shows the last start time, agent, outcome and delivery status for each task. A missed run catches up once.
+If the daemon stopped during a run, use **Run again** only after checking what was already done. Undelivered answers
+are retried separately, including after a restart.
+
 Everything is in `~/.subpilot` (or `SUBPILOT_HOME`). In `workspace/`, the folder where the agents work, you can edit `SOUL.md`
 (how they speak), `USER.md` (who you are), `MEMORY.md` and `skills/`.
 

@@ -37,8 +37,11 @@ class Delivery:
         self._state = state
         self._ready = asyncio.Event()
 
+    def pending(self, identifier: str) -> bool:
+        return any(answer.id == identifier for answer in self._state.outbox)
+
     def answer(self, topic: int, text: str, footer: str = "", reply_to: int | None = None,
-               spoken: bool = False) -> None:
+               spoken: bool = False) -> str:
         body, files = split_media(text)
         shown = body
         if len(body) > _LONG_ANSWER:
@@ -50,10 +53,11 @@ class Delivery:
             shown = "(empty answer)"
         if footer and self._config.footer:
             shown = f"{shown}\n\n— {footer}".strip()
-        self._state.outbox.append(Answer(topic, markdown.split(shown), [str(p) for p in files], reply_to,
-                                         body if spoken else ""))
+        answer = Answer(topic, markdown.split(shown), [str(p) for p in files], reply_to, body if spoken else "")
+        self._state.outbox.append(answer)
         self._state.save()
         self._ready.set()
+        return answer.id
 
     async def loop(self) -> None:
         while True:

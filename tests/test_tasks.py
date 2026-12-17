@@ -9,6 +9,7 @@ import pytest
 from subpilot import updates
 from subpilot.history import Exchange
 from subpilot.scheduler import Task
+from subpilot.telegram import TelegramError
 
 from .conftest import Harness
 
@@ -83,6 +84,41 @@ async def test_pinned_agent(bot: Harness) -> None:
     bot.daemon.scheduler.start(add(bot, "SAY the news", backend="codex"))
     await bot.shows("the news")
     assert bot.calls()[0]["agent"] == "codex"
+
+
+async def test_last_run_tracks_fallback_and_delivery_across_restart(bot: Harness,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    bot.configure(fallback={"agent": "codex", "model": "test"})
+    bot.mode("claude", "quota")
+    await bot.start()
+
+    async def offline(*args: object, **kwargs: object) -> None:
+        raise TelegramError("offline")
+
+    monkeypatch.setattr(bot.daemon.telegram, "send", offline)
+    task = add(bot, "SAY daily report")
+    bot.daemon.scheduler.start(task)
+    await bot.until(lambda: not bot.daemon.scheduler._running)
+    assert "codex · succeeded · delivery pending" in bot.daemon.task_runs.list_card().text
+    await bot.stop()
+    await bot.start()
+    await bot.shows("daily report")
+    bot.telegram.say("/tasks")
+    shown = await bot.shows("codex · succeeded · delivered")
+    assert time.strftime("%Y", time.gmtime(task.last_started)) in shown
+    assert len(bot.calls()) == 2
+
+
+async def test_last_run_distinguishes_silence_and_failure(bot: Harness) -> None:
+    await bot.start()
+    task = add(bot, "SAY [SILENT]")
+    bot.daemon.scheduler.start(task)
+    await bot.until(lambda: not bot.daemon.scheduler._running)
+    assert "claude · succeeded · no message" in bot.daemon.task_runs.list_card().text
+    bot.mode("claude", "crash")
+    bot.daemon.scheduler.start(task)
+    await bot.shows("panic:")
+    assert "claude · failed · delivered" in bot.daemon.task_runs.list_card().text
 
 
 async def test_missed_run_happens_once_at_startup(bot: Harness) -> None:
