@@ -1,5 +1,6 @@
 """What agents ask of the daemon: questions, messages and tasks, through the real MCP server."""
 
+import asyncio
 import json
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import pytest
 
 from subpilot import buttons
 from subpilot.config import BACKENDS
+from subpilot.telegram import TelegramError
 
 from .conftest import Harness
 
@@ -62,6 +64,33 @@ async def test_ask_user_answered_with_a_file(bot: Harness) -> None:
     await bot.shows("The user answered with a voice message or a file")
     await bot.until(lambda: len(bot.calls()) == 2)
     assert "Files attached by the user" in bot.calls()[1]["prompt"]
+
+
+async def test_unsent_question_does_not_take_text(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    await bot.start()
+
+    async def offline(*args: object, **kwargs: object) -> None:
+        raise TelegramError("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bot.daemon.buttons, "send", offline)
+        with pytest.raises(TelegramError):
+            await bot.daemon.questions.ask(0, "Invisible?", [])
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+
+
+async def test_two_open_questions_in_one_topic(bot: Harness) -> None:
+    await bot.start()
+    first = asyncio.create_task(bot.daemon.questions.ask(4, "Colour?", ["Blue"]))
+    await bot.shows("Colour?")
+    second = asyncio.create_task(bot.daemon.questions.ask(4, "Size?", ["Small"]))
+    await bot.shows("Size?")
+    bot.telegram.say("red", topic=4)
+    bot.telegram.say("large", topic=4)
+    async with asyncio.timeout(3):
+        assert await asyncio.gather(first, second) == ["red", "large"]
+    assert not bot.calls() and not bot.telegram.labels()
 
 
 async def test_ask_user_without_answer(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
