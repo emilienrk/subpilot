@@ -64,6 +64,8 @@ class Conversation:
     last_activity: float = 0
     reviewed_through: int = 0
     reviewed_on: str = ""
+    review_failures: int = 0
+    review_after: float = 0  # no new attempt before, after a failure
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Conversation":

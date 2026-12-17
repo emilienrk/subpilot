@@ -77,8 +77,11 @@ async def test_review_retries_invalid_output_and_protects_edited_entry(bot: Harn
     response = bot.fakes / "review.json"
     response.write_text("invalid")
     await bot.daemon.review.run()
-    assert not bot.telegram.texts()
-    response.write_text(json.dumps([proposal("", "Cat: Pixel"), proposal("", "My pet.")]))
+    await bot.daemon.review.run()
+    assert not bot.telegram.texts() and len(bot.calls()) == 1
+    bot.daemon.state.topic(0).current.review_after = 0
+    answer = json.dumps([proposal("", "Cat: Pixel"), proposal("", "My pet.")], indent=2)
+    response.write_text(f"Two facts [sure]:\n```json\n{answer}\n```\nDone.")
     await bot.daemon.review.run()
     await bot.shows("🧠")
     memory = bot.paths.workspace / "MEMORY.md"
@@ -88,6 +91,22 @@ async def test_review_retries_invalid_output_and_protects_edited_entry(bot: Harn
     bot.telegram.press("Undo 1")
     await bot.shows("changed since")
     assert "Cat: Luna" in memory.read_text() and "My pet." in memory.read_text()
+
+
+async def test_review_gives_up_after_three_failures(bot: Harness) -> None:
+    await bot.start()
+    seed(bot)
+    (bot.fakes / "review.json").write_text("invalid")
+    for _ in range(3):
+        assert bot.daemon.state.topic(0).current.reviewed_through == 0
+        bot.daemon.state.topic(0).current.review_after = 0
+        await bot.daemon.review.run()
+        await bot.stop()
+        await bot.start()
+        await bot.daemon.review.run()
+    assert len(bot.calls()) == 3
+    conversation = bot.daemon.state.topic(0).current
+    assert conversation.reviewed_through == 8 and conversation.review_failures == 0
 
 
 async def test_review_disabled(bot: Harness) -> None:

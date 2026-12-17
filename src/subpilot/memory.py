@@ -1,5 +1,8 @@
 """Validate quoted memory changes and undo individual entries."""
 
+import contextlib
+import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +24,16 @@ def contents(workspace: Path) -> dict[str, str]:
     return {name: (workspace / name).read_text(encoding="utf-8") for name in ("USER.md", "MEMORY.md")}
 
 
+def proposals(answer: str) -> list[object]:
+    """The array of changes in an agent's answer, which may be fenced or surrounded by text."""
+    for start in re.finditer(r"\[", answer):
+        with contextlib.suppress(ValueError):
+            found: list[object] = json.JSONDecoder().raw_decode(answer, start.start())[0]
+            if all(isinstance(item, dict) for item in found):
+                return found
+    raise ValueError(f"no array of changes in the answer: {answer[:200]!r}")
+
+
 def _quotes(evidence: object, messages: dict[str, str]) -> str:
     if not isinstance(evidence, list):
         return ""
@@ -35,11 +48,11 @@ def _quotes(evidence: object, messages: dict[str, str]) -> str:
     return "\n".join(quotes)
 
 
-def apply(workspace: Path, proposals: list[object], messages: dict[str, str], date: str,
+def apply(workspace: Path, proposed: list[object], messages: dict[str, str], date: str,
           original: dict[str, str]) -> list[Change]:
     files = contents(workspace)
     changes = []
-    for item in proposals[:2]:
+    for item in proposed[:2]:
         if not isinstance(item, dict) or set(item) != {"file", "before", "after", "evidence"}:
             continue
         name, before, after = item["file"], item["before"], item["after"]

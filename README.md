@@ -80,7 +80,8 @@ Everything is in `~/.subpilot` (or `SUBPILOT_HOME`). In `workspace/`, the folder
 
 After `/new`, switching conversations or 45 quiet minutes, the active agent can review a conversation when idle.
 It takes at least eight new typed messages **and** 3,000 characters. A successful review, even with no changes,
-runs at most once per conversation per local day. Failures are logged and retried later. This uses your CLI quota.
+runs at most once per conversation per local day. After a failure it waits 6 hours, and it gives up after three.
+This uses your CLI quota.
 Only changes backed by exact quotes are applied to `USER.md` and `MEMORY.md`. `/memory` lists the last ten changes.
 Undo refuses to overwrite a changed entry. Set `memory_review: false` to disable automatic reviews.
 

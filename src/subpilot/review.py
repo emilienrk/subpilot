@@ -12,7 +12,7 @@ from .config import Config
 from .delivery import Delivery
 from .engine import Engine
 from .history import History
-from .memory import Change, apply, contents, undo
+from .memory import Change, apply, contents, proposals, undo
 from .paths import Paths
 from .state import Conversation, State
 
@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 QUIET_S = 45 * 60
 CHECK_S = 60
 INPUT_CHARS = 12_000
+RETRY_S = 6 * 3600
+MAX_FAILURES = 3
 
 
 class MemoryReview:
@@ -52,6 +54,7 @@ class MemoryReview:
         for topic in list(self._state.topics.values()):
             for conversation in (*topic.past, topic.current):
                 if (not conversation.last_activity or conversation.reviewed_on == today
+                        or now < conversation.review_after
                         or self._checked.get(conversation.id) == conversation.last_activity):
                     continue
                 if conversation is topic.current and now - conversation.last_activity < QUIET_S:
@@ -61,7 +64,7 @@ class MemoryReview:
                 try:
                     await self._review(conversation, today)
                 except Exception:
-                    logger.exception("memory review failed for %s; will retry", conversation.id)
+                    logger.exception("memory review failed for %s", conversation.id)
 
     async def _review(self, conversation: Conversation, today: str) -> None:
         activity = conversation.last_activity
@@ -83,14 +86,21 @@ class MemoryReview:
             remaining -= len(text)
         memory = contents(self._workspace)
         prompt = prompts.REVIEW + json.dumps({"memory": memory, "messages": batch}, ensure_ascii=False)
-        answer = await self._engine.background(prompt, "review", "[memory review]")
-        if not answer.turn.ok:
-            raise RuntimeError(answer.turn.run.error)
-        proposals = json.loads(answer.turn.text)
-        if not isinstance(proposals, list):
-            raise ValueError("memory review did not return an array")
         date = datetime.now(self._config.tz).strftime("%Y-%m-%d %H:%M %Z")
-        changes = apply(self._workspace, proposals, batch, date, memory)
+        changes: list[Change] = []
+        try:
+            answer = await self._engine.background(prompt, "review", "[memory review]")
+            if not answer.turn.ok:
+                raise RuntimeError(answer.turn.run.error)
+            changes = apply(self._workspace, proposals(answer.turn.text), batch, date, memory)
+        except Exception:
+            logger.exception("memory review failed for %s", conversation.id)
+            conversation.review_failures += 1
+            conversation.review_after = time.time() + RETRY_S
+            if conversation.review_failures < MAX_FAILURES:
+                self._state.save()
+                return  # otherwise give up on these messages
+        conversation.review_failures = 0
         conversation.reviewed_through = max(map(int, batch))
         conversation.reviewed_on = today
         if changes:
