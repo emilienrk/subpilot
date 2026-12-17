@@ -1,0 +1,118 @@
+"""`subpilot setup`: asks for the Telegram settings and creates the files; `subpilot service`: the systemd unit."""
+
+import getpass
+import os
+import re
+import sys
+from pathlib import Path
+
+from .backends import Agy, create
+from .config import load, load_env
+from .files import write_atomic
+from .paths import Paths
+from .telegram import Telegram, TelegramError
+from .updates import SERVICE
+from .workspace import Workspace
+
+_CONFIG = """\
+# subpilot settings. Every key is optional: the README lists them all.
+# default_backend: claude    # claude, agy, opencode or codex
+# timezone: Europe/Paris
+"""
+
+_UNIT = """\
+[Unit]
+Description=subpilot
+After=network-online.target
+
+[Service]
+ExecStart="{python}" -m subpilot run
+Environment="PATH={path}"
+Environment="SUBPILOT_HOME={home}"
+Restart=always
+RestartSec=5
+# An agent's command that takes too much memory must not stop everything.
+OOMPolicy=continue
+# Let a stopping turn end its agent.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
+"""
+
+
+async def setup(paths: Paths) -> int:
+    """Returns the exit code."""
+    print(f"subpilot keeps its files in {paths.home}\n")
+    paths.home.mkdir(parents=True, exist_ok=True)
+    paths.home.chmod(0o700)
+    secrets = load_env(paths.env)
+    if not _ask_secrets(secrets):
+        return 1
+    write_atomic(paths.env, "".join(f"{key}={value}\n" for key, value in secrets.items()), 0o600)
+    if not paths.config.exists():
+        write_atomic(paths.config, _CONFIG)
+    config = load(paths)
+    Workspace(paths, config).prepare()
+    await _greet(config.token, config.user_id)
+    print("\nAgents:")
+    for backend in create(config, paths).values():
+        version = await backend.version() if backend.find_binary() else ""
+        problem = await backend.login_problem() if version else "not found"
+        print(" ".join(part for part in (" ", "✗" if problem else "✓", backend.label, version, problem) if part))
+        if version and isinstance(backend, Agy) and (trust := backend.trust_problem()):
+            print(f"    To do: {trust}")
+    print("\nNext: `subpilot run` to try it, then `subpilot service` to keep it running.")
+    return 0
+
+
+def _ask_secrets(secrets: dict[str, str]) -> bool:
+    """Complete the token and the user id from the terminal. False when an answer is unusable."""
+    print("Create a bot with @BotFather, and get your own numeric id from @userinfobot.")
+    keep = " (empty: keep the current one)" if secrets.get("TELEGRAM_BOT_TOKEN") else ""
+    token = _read_hidden(f"Bot token{keep}: ") or secrets.get("TELEGRAM_BOT_TOKEN", "")
+    keep = f" (empty: keep {secrets['TELEGRAM_ALLOWED_USER_ID']})" if secrets.get("TELEGRAM_ALLOWED_USER_ID") else ""
+    user_id = input(f"Your Telegram user id{keep}: ").strip() or secrets.get("TELEGRAM_ALLOWED_USER_ID", "")
+    if not re.fullmatch(r"\d+:[\w-]+", token):
+        print("✗ This is not a bot token: it looks like 123456:ABC-DEF…", file=sys.stderr)
+        return False
+    if not re.fullmatch(r"[1-9]\d*", user_id):
+        print("✗ The user id must be a number.", file=sys.stderr)
+        return False
+    secrets |= {"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_ALLOWED_USER_ID": user_id}
+    return True
+
+
+def _read_hidden(question: str) -> str:
+    return (getpass.getpass(question) if sys.stdin.isatty() else input(question)).strip()
+
+
+async def _greet(token: str, user_id: int) -> None:
+    """Check the token, and that the bot may write to the user."""
+    telegram = Telegram(token, user_id)
+    try:
+        me = await telegram.call("getMe", attempts=1)
+        print(f"✓ The bot is @{me['username']}")
+        await telegram.send(0, "👋 subpilot is set up.")
+        print("✓ It sent you a message")
+    except TelegramError as error:
+        print(f"✗ {error}\n  Open the bot in Telegram and press Start, then check with `subpilot run`.")
+    finally:
+        await telegram.close()
+
+
+def service(paths: Paths) -> int:
+    """Write the user unit, and print the commands that start it."""
+    directory = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
+    unit = _UNIT.format(python=_unit_value(sys.executable), home=_unit_value(str(paths.home)),
+                        path=_unit_value(os.environ.get("PATH", "")))
+    write_atomic(directory / SERVICE, unit)
+    print(f"Wrote {directory / SERVICE}. It holds your current PATH, so that the agents are found.\n\nRun:\n"
+          f"  systemctl --user daemon-reload\n  systemctl --user enable --now {SERVICE}\n"
+          f"  loginctl enable-linger    # keeps it running when you are logged out\n\n"
+          f"Logs: journalctl --user -u {SERVICE} -f")
+    return 0
+
+
+def _unit_value(text: str) -> str:
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
