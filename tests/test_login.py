@@ -46,6 +46,11 @@ async def test_login_offers_only_the_agents_that_are_not_signed_in(bot: Harness)
     bot.telegram.say("/login opencode")
     await bot.shows("version 1.18.35 is too old, subpilot needs version 2")
     bot.mode("codex", "ok")
+    agy = bot.fakes / "agy"
+    agy.write_text("#!/bin/sh\nexit 1\n")  # broken, without a word
+    bot.telegram.say("/login")
+    await bot.until(lambda: "Antigravity" in bot.telegram.labels())
+    agy.unlink()
     bot.telegram.say("/login")
     await bot.shows("✅ Already signed in")
 

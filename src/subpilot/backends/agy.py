@@ -109,7 +109,8 @@ class Agy(Backend):
 
     async def login_problem(self) -> str:
         code, output = await self.query("models")
-        return "" if code == 0 else f"not logged in: send /login to the bot ({output.splitlines()[-1][:120]})"
+        reason = output.splitlines()[-1][:120] if output else f"exit code {code}"
+        return "" if code == 0 else f"not logged in: send /login to the bot ({reason})"
 
     async def usage(self, reported: Any) -> str:
         code, output = await self.query("usage", "--json")

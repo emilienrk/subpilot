@@ -156,6 +156,13 @@ async def test_install_first_agent_while_daemon_is_running(bot: Harness) -> None
     assert bot.calls()[0]["agent"] == "codex"
 
 
+async def test_a_cli_that_is_too_old_is_explained(bot: Harness) -> None:
+    (bot.fakes / "opencode").write_text("#!/bin/sh\n[ $1 = --version ] && echo 1.18.35 || { echo Unknown argument; exit 1; }\n")
+    await start_with(bot, "opencode")
+    bot.telegram.say("hello")
+    assert "version 1.18.35 is too old, subpilot needs version 2" in await bot.shows("Unknown argument")
+
+
 async def test_message_during_a_turn_is_given_to_claude_live(bot: Harness) -> None:
     bot.mode("claude", "steer")
     await bot.start()

@@ -334,7 +334,10 @@ class Engine:
         elif turn.failure is Failure.QUOTA:
             await self._offer_other_agents(turn, messages)
         else:
-            await self._offer_retry(turn.topic, self.failure_text(turn), messages)
+            text = self.failure_text(turn)
+            if problem := await turn.backend.version_problem():
+                text += f"\n\n{turn.backend.label}: {problem}"
+            await self._offer_retry(turn.topic, text, messages)
 
     def failure_text(self, turn: Turn) -> str:
         label = f"{turn.backend.mark} {turn.backend.label}"
