@@ -54,7 +54,7 @@ async def setup(paths: Paths) -> int:
         write_atomic(paths.config, _CONFIG)
     config = load(paths)
     Workspace(paths, config).prepare()
-    await _greet(config.token, config.user_id)
+    reachable = await _greet(config.token, config.user_id)
     print("\nAgents:")
     for backend in create(config, paths).values():
         version = await backend.version() if backend.find_binary() else ""
@@ -62,8 +62,9 @@ async def setup(paths: Paths) -> int:
         print(" ".join(part for part in (" ", "✗" if problem else "✓", backend.label, version, problem) if part))
         if version and isinstance(backend, Agy) and (trust := backend.trust_problem()):
             print(f"    To do: {trust}")
-    print("\nNext: `subpilot run` to try it, then `subpilot service` to keep it running.")
-    return 0
+    print("\nNext: `subpilot run` to try it, then `subpilot service` to keep it running." if reachable else
+          "\nRun `subpilot setup` again once Telegram works.")
+    return 0 if reachable else 1
 
 
 def _ask_secrets(secrets: dict[str, str]) -> bool:
@@ -87,16 +88,20 @@ def _read_hidden(question: str) -> str:
     return (getpass.getpass(question) if sys.stdin.isatty() else input(question)).strip()
 
 
-async def _greet(token: str, user_id: int) -> None:
+async def _greet(token: str, user_id: int) -> bool:
     """Check the token, and that the bot may write to the user."""
     telegram = Telegram(token, user_id)
+    hint = "Check the token."
     try:
         me = await telegram.call("getMe", attempts=1)
         print(f"✓ The bot is @{me['username']}")
+        hint = f"Open https://t.me/{me['username']} and press Start, and check your user id."
         await telegram.send(0, "👋 subpilot is set up.")
         print("✓ It sent you a message")
+        return True
     except TelegramError as error:
-        print(f"✗ {error}\n  Open the bot in Telegram and press Start, then check with `subpilot run`.")
+        print(f"✗ {error}\n  {hint}")
+        return False
     finally:
         await telegram.close()
 

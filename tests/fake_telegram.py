@@ -98,7 +98,8 @@ class FakeTelegram(httpx.AsyncBaseTransport):
         if not self._updates:
             self._changed.clear()
             try:
-                await asyncio.wait_for(self._changed.wait(), 0.5)
+                async with asyncio.timeout(0.5):
+                    await self._changed.wait()
             except TimeoutError:
                 return []
         return list(self._updates)

@@ -174,7 +174,8 @@ async def _read_events(run: Run, backend: "Backend", process: asyncio.subprocess
         remaining = max(0.0, deadline - time.time())
         patience = min(GRACE_S, remaining) if run.settled else remaining
         try:
-            raw = await asyncio.wait_for(process.stdout.readline(), patience)
+            async with asyncio.timeout(patience):
+                raw = await process.stdout.readline()
         except TimeoutError:
             run.timed_out = not run.settled
             return

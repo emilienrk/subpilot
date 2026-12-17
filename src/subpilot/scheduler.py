@@ -129,7 +129,9 @@ class Scheduler:
                             if task.next_run is not None and task.id not in self._running), default=now + _MAX_SLEEP_S)
             self._changed.clear()
             try:
-                await asyncio.wait_for(self._changed.wait(), min(_MAX_SLEEP_S, max(0.05, upcoming - time.time())))
+                # Not wait_for: before Python 3.12 it can swallow the cancellation that stops the daemon.
+                async with asyncio.timeout(min(_MAX_SLEEP_S, max(0.05, upcoming - time.time()))):
+                    await self._changed.wait()
             except TimeoutError:
                 continue
 

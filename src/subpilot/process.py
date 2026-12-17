@@ -59,7 +59,8 @@ async def capture(command: list[str], env: dict[str, str] | None = None, cwd: Pa
     except OSError as error:
         return 127, str(error)
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), timeout)
+        async with asyncio.timeout(timeout):
+            output, _ = await process.communicate()
     except TimeoutError:
         await stop_group(process)
         return 124, f"no answer in {timeout:.0f} s"
