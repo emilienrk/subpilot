@@ -15,7 +15,7 @@ from typing import Any
 from . import prompts, voice
 from .backends import Backend
 from .buttons import Button, Buttons, Card
-from .config import Config, ConfigError
+from .config import Config
 from .delivery import Delivery, duration
 from .history import Exchange, History, missed_by
 from .live_view import live_view, typing
@@ -58,12 +58,7 @@ class Engine:
         self._buttons = buttons
         self._delivery = delivery
         self.backends = backends
-        installed = self.installed
-        if not installed:
-            raise ConfigError("No enabled agent is installed. Install a CLI or check its path in config.yaml.")
-        if state.active_backend not in installed:
-            default = config.default_backend
-            state.active_backend = default if default in installed else next(iter(installed))
+        self.select_installed()
         self.queue: list[Message] = []
         self.current: Turn | None = None
         self._taken: list[Message] = []  # the messages of the current turn
@@ -78,6 +73,15 @@ class Engine:
     @property
     def installed(self) -> dict[str, Backend]:
         return {name: backend for name, backend in self.backends.items() if backend.find_binary()}
+
+    def select_installed(self) -> bool:
+        installed = self.installed
+        if not installed:
+            return False
+        if self._state.active_backend not in installed:
+            default = self._config.default_backend
+            self._state.active_backend = default if default in installed else next(iter(installed))
+        return True
 
     # ── the queue ──
 

@@ -138,7 +138,22 @@ async def test_missing_cli_is_not_selected_or_offered(bot: Harness) -> None:
     assert bot.telegram.labels() == ["Antigravity", "opencode", "Codex"]
     (bot.fakes / "agy").unlink()
     bot.telegram.say("again")
-    await bot.shows("agy is not installed")
+    await bot.shows("ECHO again")
+    assert bot.calls()[-1]["agent"] == "opencode"
+
+
+async def test_install_first_agent_while_daemon_is_running(bot: Harness) -> None:
+    for agent in BACKENDS:
+        (bot.fakes / agent).chmod(0o600)
+    await bot.start()
+    bot.telegram.say("hi")
+    bot.telegram.say("/login")
+    await bot.until(lambda: sum("Install one of:" in text for text in bot.telegram.texts()) == 2)
+    assert not bot.calls()
+    (bot.fakes / "codex").chmod(0o700)
+    bot.telegram.say("now")
+    await bot.shows("ECHO now")
+    assert bot.calls()[0]["agent"] == "codex"
 
 
 async def test_message_during_a_turn_is_given_to_claude_live(bot: Harness) -> None:

@@ -140,6 +140,12 @@ class Daemon:
             await asyncio.sleep(_HOUSEKEEPING_S)
 
     async def _on_message(self, message: Message) -> None:
+        if not self.engine.select_installed():
+            names = ", ".join(self.engine.backends)
+            self.delivery.answer(message.topic, f"No agent found. Install one of: {names}. "
+                                 "Check PATH or set its path in config.yaml, then send your message again.",
+                                 reply_to=message.message_id)
+            return
         if await self.commands.handle(message):
             return
         attached = bool(message.files or message.voices)
