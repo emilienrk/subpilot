@@ -1,0 +1,39 @@
+# Every setting, with its default value. Copy what you change to ~/.subpilot/config.yaml, then restart subpilot.
+# Secrets go in ~/.subpilot/.env, and are used here as ${NAME}.
+
+default_backend: claude        # claude, agy, opencode or codex
+fallback: null                 # e.g. {agent: codex, model: gpt-5}; tasks and webhooks only
+backends:                      # for each agent:
+  claude:
+    enabled: true
+    path: null                 # when it is not on the PATH
+    model: null                # the CLI's own default
+    extra_args: []
+effort: null                   # none, low, medium, high, xhigh or max, for every agent
+timezone: null                 # the machine's, or Europe/Paris
+projects_dir: ~/projects
+turn_timeout_minutes: 60
+verbose: false                 # show the agent's work live
+footer: true
+voice:
+  replies: off                 # off, mirror (answer voice with voice) or always; needs the tts extra
+  name: en-US-AriaNeural       # an Edge TTS voice
+  stt_model: small             # a Whisper model; needs the stt extra
+mcp_servers: {}
+#  mail:
+#    url: https://mail.example/mcp
+#    headers: {Authorization: "Bearer ${MAIL_TOKEN}"}   # from .env
+#    agents: [claude, agy]     # every agent by default
+#  files:
+#    command: npx
+#    args: [-y, some-mcp-server]
+#    env: {KEY: value}
+# An agent handles what is sent to http://127.0.0.1:8765/webhook/<any name>, and you get its answer:
+# curl -H "X-Subpilot-Secret: $WEBHOOK_SECRET" -d '{"status": "down"}' http://127.0.0.1:8765/webhook/monitoring
+webhook:
+  enabled: false
+  port: 8765
+  routes: {}                   # name: {prompt: what to do with the event, backend: claude}
+memory_review: true
+updates: {enabled: true, schedule: "0 4 * * *"}
+env_passthrough: []            # variables the agents may see in spite of the filter below

@@ -30,6 +30,11 @@ def write(tmp_path: Path, config: str, env: str = "") -> Paths:
     return paths
 
 
+def test_the_example_lists_the_default_settings(tmp_path: Path) -> None:
+    example = (Path(__file__).parent.parent / "config.example.yaml").read_text()
+    assert load(write(tmp_path, example)) == load(write(tmp_path, ""))
+
+
 def test_an_empty_config_works(tmp_path: Path) -> None:
     config = load(write(tmp_path, "# nothing\n"))
     assert config.enabled_backends == ["claude", "agy", "opencode", "codex"]

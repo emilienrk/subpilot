@@ -16,7 +16,7 @@ from .updates import SERVICE
 from .workspace import Workspace
 
 _CONFIG = """\
-# subpilot settings. Every key is optional: the README lists them all.
+# subpilot settings. Every key is optional: config.example.yaml lists them all.
 # default_backend: claude    # claude, agy, opencode or codex
 # timezone: Europe/Paris
 """
