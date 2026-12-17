@@ -1,0 +1,123 @@
+"""Claude Code (`claude -p`)."""
+
+import json
+import re
+from datetime import datetime
+from typing import Any
+
+from ..agent_files import claude_mcp_config, claude_settings
+from ..run import Failure, Run
+from .base import Backend, describe
+
+# Tools that need a person in front of the terminal, or that die with the process.
+_DISALLOWED = ("AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "CronCreate", "CronDelete", "CronList",
+               "ScheduleWakeup", "RemoteTrigger", "PushNotification")
+_WINDOWS = {"five_hour": "5 h", "seven_day": "week"}
+
+
+class Claude(Backend):
+    name = "claude"
+    label = "Claude"
+    mark = "✳️"
+    live_input = True
+    can_fork = True
+    expands_commands = True
+    forwarded = ("compact", "code-review", "security-review", "goal")
+    failures = (
+        (Failure.LOST, re.compile(r"No conversation found with session ID|prompt is too long", re.I)),
+        (Failure.QUOTA, re.compile(r"usage limit|limit reached|hit your .*limit|rate.?limit|\b429\b", re.I)),
+        (Failure.LOGIN, re.compile(r"/login|not logged in|invalid api key|OAuth|authentication|\b401\b", re.I)),
+        (Failure.TRANSIENT, re.compile(r"overloaded|\b529\b|API Error: 5\d\d|ECONNRESET|socket hang up|fetch failed",
+                                       re.I)),
+    )
+
+    async def command(self, run: Run, prompt: str) -> tuple[list[str], str | None]:
+        arguments = [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages", "--permission-mode", "bypassPermissions", "--setting-sources", "project",
+            "--strict-mcp-config", "--mcp-config", str(claude_mcp_config(self.paths)),
+            "--settings", str(claude_settings(self.paths)), "--disallowedTools", ",".join(_DISALLOWED)]
+        if run.model:
+            arguments += ["--model", run.model]
+        if run.effort and run.effort != "none":
+            arguments += ["--effort", run.effort]
+        if run.session:
+            arguments += ["--resume", run.session]
+        if run.fork:
+            arguments.append("--fork-session")
+        return [*arguments, *self.settings.extra_args], self.input_line(prompt)
+
+    def input_line(self, prompt: str) -> str:
+        return json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"
+
+    def environment(self, env: dict[str, str]) -> dict[str, str]:
+        return {**env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+
+    def on_event(self, run: Run, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            run.session_id = event.get("session_id")
+            run.settled = False  # a message sent at the very end of a turn gets a turn of its own
+        elif kind == "system" and event.get("subtype") == "compact_boundary":
+            run.compacted = True
+        elif kind == "stream_event" and not event.get("parent_tool_use_id"):
+            inner = event.get("event") or {}
+            if inner.get("type") == "message_start":
+                run.step += 1
+                run.settled = False
+            elif (inner.get("delta") or {}).get("type") == "text_delta":
+                run.add_text(inner["delta"].get("text", ""))
+        elif kind == "assistant":
+            for block in _blocks(event, "tool_use"):
+                run.tool_started(str(block.get("id")), describe(block.get("name"), block.get("input")))
+        elif kind == "user":
+            for block in _blocks(event, "tool_result"):
+                if block.get("tool_use_id") in run.open_tools:
+                    run.tool_ended(block["tool_use_id"], ok=not block.get("is_error"))
+        elif kind == "rate_limit_event":
+            run.usage = event.get("rate_limit_info")
+        elif kind == "result":
+            self._on_result(run, event)
+
+    def _on_result(self, run: Run, event: dict[str, Any]) -> None:
+        text = str(event.get("result") or "")
+        if event.get("is_error") or event.get("subtype") != "success":
+            errors = "; ".join(str(error) for error in event.get("errors") or ())
+            run.finish(False, error=errors or text or str(event.get("subtype")))
+        elif run.result is not None and run.result.ok and run.result.text:
+            run.finish(True, f"{run.result.text}\n\n{text}")
+        else:
+            run.finish(True, text)
+
+    async def login_problem(self) -> str:
+        _, output = await self.query("auth", "status")
+        try:
+            logged_in = json.loads(output).get("loggedIn")
+        except (ValueError, AttributeError):
+            return "`claude auth status` failed"
+        return "" if logged_in else "not logged in: run `claude` once on the machine, then /login"
+
+    async def models(self) -> list[str]:
+        return ["opus", "sonnet", "haiku", "fable"]
+
+    async def knows_model(self, name: str) -> bool:
+        return name.startswith("claude-") or await super().knows_model(name)
+
+    async def usage(self, reported: Any) -> str:
+        windows = (reported or {}).get("unifiedWindows") or {}
+        parts = [f"{_WINDOWS.get(name, name)} {100 * (1 - float(window.get('utilization') or 0)):.0f}% left"
+                 f"{self._reset(window.get('resetsAt'))}" for name, window in windows.items()]
+        if parts:
+            return ", ".join(parts)
+        info = reported or {}
+        return f"{info['status']}{self._reset(info.get('resetsAt'))}" if info.get("status") else ""
+
+    def _reset(self, timestamp: Any) -> str:
+        if not isinstance(timestamp, int):
+            return ""
+        return f" (reset {datetime.fromtimestamp(timestamp, self.config.tz):%a %d %b %H:%M})"
+
+
+def _blocks(event: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+    content = (event.get("message") or {}).get("content")
+    return [block for block in content if block.get("type") == kind] if isinstance(content, list) else []

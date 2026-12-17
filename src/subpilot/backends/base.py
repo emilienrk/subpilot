@@ -1,0 +1,109 @@
+"""What subpilot needs to know about a CLI. One subclass per agent."""
+
+import os
+import re
+import shutil
+from abc import ABC, abstractmethod
+from pathlib import Path
+from typing import Any, ClassVar
+
+from ..config import Config
+from ..paths import Paths
+from ..process import agent_environment, capture
+from ..run import Failure, Run
+
+_PARAMETERS = ("command", "CommandLine", "file_path", "filePath", "AbsolutePath", "TargetFile", "url", "Url", "query",
+               "Query", "pattern", "Pattern", "path", "SearchPath", "DirectoryPath", "name", "skill", "description",
+               "prompt", "question", "text", "code")
+
+
+class Backend(ABC):
+    name: ClassVar[str]
+    label: ClassVar[str]
+    mark: ClassVar[str]
+    live_input: ClassVar[bool] = False  # takes messages on stdin while it works; the others are paused and resumed
+    can_fork: ClassVar[bool] = False  # a side question can start from a copy of the conversation
+    hears_audio: ClassVar[bool] = False
+    expands_commands: ClassVar[bool] = False  # runs /commands and /skills itself in unattended mode
+    forwarded: ClassVar[tuple[str, ...]] = ()  # the CLI's own commands that are work, not settings
+    update_command: ClassVar[tuple[str, ...]] = ("update",)
+    blocking_note: ClassVar[str] = "blocking confirmed on the real CLI"
+    blocking_confirmed: ClassVar[bool] = True
+    failures: ClassVar[tuple[tuple[Failure, re.Pattern[str]], ...]]  # the first match wins
+
+    def __init__(self, config: Config, paths: Paths) -> None:
+        self.config = config
+        self.settings = config.backends[self.name]
+        self.paths = paths
+
+    # ── running it ──
+
+    def find_binary(self) -> str | None:
+        name = str(Path(self.settings.path).expanduser()) if self.settings.path else self.name
+        usual = [str(Path.home() / directory) for directory in (".local/bin", ".opencode/bin")]
+        return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", ""), *usual]))
+
+    @abstractmethod
+    async def command(self, run: Run, prompt: str) -> tuple[list[str], str | None]:
+        """(arguments, what to write on stdin) for this run."""
+
+    def environment(self, env: dict[str, str]) -> dict[str, str]:
+        return env
+
+    @abstractmethod
+    def on_event(self, run: Run, event: dict[str, Any]) -> None:
+        """Record one JSON event of the CLI in the run."""
+
+    def input_line(self, prompt: str) -> str:
+        """A message for a CLI with live_input."""
+        raise NotImplementedError
+
+    # ── understanding its failures ──
+
+    def classify(self, error: str) -> Failure:
+        return next((failure for failure, pattern in self.failures if pattern.search(error)), Failure.OTHER)
+
+    def leaked_reasoning(self, run: Run) -> bool:
+        """The answer holds the model's reasoning, and has to be asked for again."""
+        return False
+
+    # ── asking it things outside a turn ──
+
+    async def query(self, *arguments: str, timeout: float = 60) -> tuple[int, str]:
+        binary = self.find_binary()
+        if binary is None:
+            return 127, "not installed"
+        cwd = self.paths.workspace if self.paths.workspace.is_dir() else None
+        env = self.environment(agent_environment(self.config))
+        return await capture([binary, *arguments], env=env, cwd=cwd, timeout=timeout)
+
+    async def version(self) -> str:
+        """The version number, or "" when the CLI is missing or broken."""
+        code, output = await self.query("--version")
+        match = re.search(r"\d+\.\d+[\w.+-]*", output)
+        return match[0] if code == 0 and match else ""
+
+    @abstractmethod
+    async def login_problem(self) -> str:
+        """Why no turn can work, or "" when the CLI is logged in."""
+
+    async def models(self) -> list[str]:
+        """Known model names, or an empty list when the CLI cannot list them."""
+        return []
+
+    async def knows_model(self, name: str) -> bool:
+        """False only when the CLI lists its models and this one is not there."""
+        known = await self.models()
+        return not known or name.partition("#")[0] in known
+
+    async def usage(self, reported: Any) -> str:
+        """The remaining quota in one or more lines, or "". `reported` is what the last turn's events said."""
+        return ""
+
+
+def describe(tool: object, parameters: object) -> str:
+    """One short line for a tool call: its name and its most telling argument."""
+    values = parameters if isinstance(parameters, dict) else {}
+    argument = next((values[key] for key in _PARAMETERS if isinstance(values.get(key), str)), "")
+    argument = " ".join(argument.replace(str(Path.home()), "~").split())
+    return f"{tool or '?'} {argument if len(argument) <= 80 else argument[:79] + '…'}".rstrip()
