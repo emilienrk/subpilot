@@ -269,6 +269,29 @@ async def test_update_that_changed_the_version_is_tested(bot: Harness) -> None:
     assert bot.calls()[0]["prompt"] == "Reply with OK"
 
 
+async def test_update_never_waits_for_a_stuck_agent(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = asyncio.Event()
+
+    async def unchanged() -> tuple[str, bool]:
+        await release.wait()
+        return "✓ subpilot: up to date", False
+
+    monkeypatch.setattr(updates, "_AGENT_TIMEOUT_S", 0.5)
+    bot.mode("opencode", "old")
+    bot.mode("codex", "update-waits")
+    await bot.start()
+    monkeypatch.setattr(bot.daemon.updates, "_update_subpilot", unchanged)
+    bot.telegram.say("/update")
+    await bot.shows("⏳ Codex…")
+    shown = await bot.shows("⏳ subpilot…")
+    assert "⚠️ opencode: version 1.18.35 is too old" in shown and "❌ Codex: update failed: no answer" in shown
+    bot.telegram.say("/update")
+    await bot.shows("An update is already running")
+    release.set()
+    await bot.shows("✓ subpilot: up to date")
+    assert len(bot.telegram.texts()) == 2
+
+
 async def test_updates_wait_for_the_turn(bot: Harness) -> None:
     bot.mode("claude", "slow")
     await bot.start()

@@ -6,7 +6,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from common import answer, emit, leave_child, log, login, mode, once, option, pause_for
+from common import DIRECTORY, answer, emit, leave_child, log, login, mode, once, option, pause_for
 
 
 def result(text: str, session: str, **more: object) -> None:
@@ -15,7 +15,7 @@ def result(text: str, session: str, **more: object) -> None:
 
 def main() -> None:
     if sys.argv[1:] == ["--version"]:
-        print("2.1.351 (Claude Code)" if once("claude-version") or mode("claude") != "updated" else "2.1.352 (Claude Code)")
+        print("2.1.352 (Claude Code)" if (DIRECTORY / "claude-updated").exists() else "2.1.351 (Claude Code)")
         return
     if sys.argv[1:] == ["auth", "status"]:
         print(json.dumps({"loggedIn": mode("claude") != "logged-out"}))
@@ -25,6 +25,8 @@ def main() -> None:
                         "Paste code here if prompted > ", with_code=True)
         return
     if sys.argv[1:] == ["update"]:
+        if mode("claude") == "updated":
+            (DIRECTORY / "claude-updated").touch()
         sys.exit(1 if mode("claude") == "update-fails" else 0)
     first = json.loads(sys.stdin.readline())
     if first["type"] == "control_request":

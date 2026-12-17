@@ -313,7 +313,6 @@ class Commands:
         self._engine.spawn(check())
 
     async def _update(self, message: Message, arguments: str) -> None:
-        await self._say(message, "⏳ Updating, once nothing runs…")
         self._engine.spawn(self._updates.update_everything())
 
     async def _help(self, message: Message, arguments: str) -> None:

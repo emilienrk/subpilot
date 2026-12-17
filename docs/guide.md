@@ -99,7 +99,7 @@ curl -H "X-Subpilot-Secret: $WEBHOOK_SECRET" -d '{"status": "down"}' http://127.
 
 ## Updates
 
-The agents update every night. `/update` updates them now, then subpilot. If the new version of subpilot cannot load, the previous one
+The agents update every night. `/update` updates them now, then subpilot, and shows where it is. If the new version of subpilot cannot load, the previous one
 is put back. It does not check that the service works after the restart.
 
 ## When something is wrong

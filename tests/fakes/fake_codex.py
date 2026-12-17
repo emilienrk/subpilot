@@ -20,6 +20,8 @@ def main() -> None:
                        "   \x1b[94m6VSI-GCVPT\x1b[0m\n", with_code=False)
         return
     if arguments == ["update"]:
+        if mode("codex") == "update-waits":
+            pause_for(60)
         return
     if arguments == ["debug", "models"]:
         print("WARNING: proceeding {anyway}")
