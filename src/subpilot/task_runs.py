@@ -1,0 +1,121 @@
+"""What happens when a scheduled task runs, and the Telegram cards that show tasks."""
+
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+
+from . import prompts
+from .buttons import Button, Buttons, Card
+from .config import Config
+from .delivery import SILENT, Delivery
+from .engine import Engine
+from .scheduler import Scheduler, Task
+from .telegram import Telegram
+
+REVIEW, UPDATES = "review", "updates"
+
+
+class TaskRuns:
+    def __init__(self, config: Config, engine: Engine, telegram: Telegram, buttons: Buttons, delivery: Delivery,
+                 builtins: dict[str, Callable[[], Awaitable[None]]]) -> None:
+        self._config = config
+        self._engine = engine
+        self._telegram = telegram
+        self._buttons = buttons
+        self._delivery = delivery
+        self._builtins = builtins
+        self.scheduler: Scheduler  # set by the daemon: each needs the other
+
+    async def run(self, task: Task) -> None:
+        """Run a task once. The user hears of every failure."""
+        try:
+            if task.builtin:
+                await self._builtins[task.id]()
+            else:
+                await self._run_prompt(task)
+        except Exception as error:
+            await self._telegram.send(task.topic, f"❌ Task “{task.name}” failed: {type(error).__name__}: {error}")
+            raise
+
+    async def _run_prompt(self, task: Task) -> None:
+        prompt = prompts.TASK.format(name=task.name, schedule=task.schedule, prompt=task.prompt)
+        answer = await self._engine.background(prompt, "task", f"[task {task.name}] {task.prompt}", task.backend,
+                                               topic=task.topic)
+        turn = answer.turn
+        if turn.ok and turn.text.strip() == SILENT:
+            return
+        footer = self._engine.footer(turn, f"⏰ {task.name}")
+        if turn.ok:
+            text = f"{answer.notice}\n\n{turn.text}" if answer.notice else turn.text
+        elif turn.stopped:
+            text = "🛑 Stopped."
+        else:
+            text = f"{answer.notice}\n{self._engine.failure_text(turn)}".strip()
+        await self._delivery.answer(task.topic, text, footer)
+
+    # ── cards ──
+
+    async def announce(self, task: Task) -> None:
+        """Tell the user about a task that was just created."""
+        await self._buttons.send(task.topic, self._card(task, heading="⏰ New task", full=False))
+
+    def list_card(self) -> Card:
+        async def close() -> None:
+            return None
+
+        def opener(task: Task) -> Button:
+            async def show() -> Card:
+                return self._card(task)
+            return Button(f"{'⏸' if task.next_run is None else '⏰'} {task.name}"[:60], show)
+
+        tasks = self.scheduler.tasks
+        lines = [f"{'⏸' if task.next_run is None else '⏰'} **{task.name}** · {self._when(task)}" for task in tasks]
+        rows = [[opener(task)] for task in tasks]
+        return Card("\n".join(lines) or "No task yet. Ask for one: “every morning at 8, …”",
+                    [*rows, [Button("OK", close)]] if rows else [])
+
+    def _when(self, task: Task) -> str:
+        if task.next_run is None:
+            return f"`{task.schedule}`, paused"
+        return f"`{task.schedule}`, next {datetime.fromtimestamp(task.next_run, self._config.tz):%a %d %b %H:%M}"
+
+    def _card(self, task: Task, heading: str = "⏰ Task", full: bool = True) -> Card:
+        agent = self._engine.backends[task.backend].label if task.backend in self._engine.backends else "the active one"
+        text = f"{heading}: **{task.name}**\n{self._when(task)}"
+        text += "" if task.builtin else f"\nAgent: {agent}\n\n{task.prompt[:2500]}"
+
+        async def keep() -> Card:
+            return Card(text)
+
+        async def run_now() -> Card:
+            started = self.scheduler.start(task)
+            return Card(f"{text}\n\n" + ("▶️ Started." if started else "It is already running."))
+
+        async def toggle() -> Card:
+            if task.next_run is None:
+                self.scheduler.resume(task)
+            else:
+                self.scheduler.pause(task)
+            return self._card(task)
+
+        async def delete() -> Card:
+            self.scheduler.delete(task)
+            return Card(f"🗑 Task deleted: {task.name}")
+
+        async def choose_agent() -> Card:
+            return self._agent_card(task, heading, full)
+
+        first = [] if task.builtin else [Button("Agent", choose_agent), Button("Delete", delete)]
+        rows = [[*first, Button("OK", keep)]]
+        if full:
+            rows.insert(0, [Button("Run now", run_now), Button("Resume" if task.next_run is None else "Pause", toggle)])
+        return Card(text, rows)
+
+    def _agent_card(self, task: Task, heading: str, full: bool) -> Card:
+        def choice(label: str, name: str | None) -> Button:
+            async def choose() -> Card:
+                self.scheduler.set_backend(task, name)
+                return self._card(task, heading, full)
+            return Button(label, choose)
+
+        choices = [choice(backend.label, name) for name, backend in self._engine.backends.items()]
+        return Card(f"Which agent runs “{task.name}”?", [[choice("The active one", None)], *([c] for c in choices)])
