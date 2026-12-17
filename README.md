@@ -15,19 +15,29 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 
 ## Install
 
-You need Linux, [uv](https://docs.astral.sh/uv/), Python 3.11 or later, and at least one of the CLIs. Sign them in on the machine, or
-later from Telegram with `/login`. Give subpilot a bot of its own: two programs cannot share one.
+You need Linux with systemd, git, at least one of the CLIs, and a Telegram bot of its own from @BotFather (two programs cannot
+share one).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/emilienrk/subpilot/main/install.sh | bash
+```
+
+It installs [uv](https://docs.astral.sh/uv/) if needed, clones this repository into `~/.subpilot/app`, adds the `subpilot` command to
+`~/.local/bin`, asks for the bot token and your Telegram user id, and starts the service. With `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_ALLOWED_USER_ID` in the environment, it asks nothing. `SUBPILOT_EXTRAS="tts stt"` adds voice.
+
+Or step by step, from a clone:
 
 ```bash
 git clone https://github.com/emilienrk/subpilot && cd subpilot
 uv sync                      # add --extra tts --extra stt for voice
-uv run subpilot setup        # asks for the bot token (from @BotFather) and your Telegram user id
+uv run subpilot setup        # asks for the bot token and your Telegram user id
 uv run subpilot run          # try it, then stop it with Ctrl+C
-uv run subpilot service      # write the systemd user unit, and print the commands that start it
+uv run subpilot service      # run it in the background, now and at every boot
 ```
 
-`setup` also reads its two answers from a pipe: `printf '%s\n' "$TOKEN" "$USER_ID" | uv run subpilot setup`.
-`uv run subpilot doctor` (or `/doctor`) checks everything. Send `/init` to your bot to introduce yourself.
+Then, in Telegram: `/login` signs your agents in, and `/init` introduces you. `/update` updates the agents and subpilot, and goes back
+to the previous version when the new one does not start. `/doctor` (or `subpilot doctor`) checks everything.
 
 ## Use
 

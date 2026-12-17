@@ -30,6 +30,14 @@ DEFAULT_APPROVAL_PATTERNS = [
     r"(?<![\w.-])git\b[^;&|\n]*\bpush\b[^;&|\n]*\s(?:--force\S*|--mirror|--delete|-[a-zA-Z]*[fd][a-zA-Z]*|\+\S+)",
     r"(?<![\w.-])git\b[^;&|\n]*\breset\b[^;&|\n]*--hard\b",
     r"(?<![\w.-])git\b[^;&|\n]*\bclean\b[^;&|\n]*\s-[a-zA-Z]*f",
+    r"(?<![\w.-])systemctl\b[^;&|\n]*\s(?:stop|restart|disable|mask)\b",
+    r"(?<![\w.-])chmod\b[^;&|\n]*\s(?:0?[0-7]?[0-7][0-7][2367]|[ao]*[ao]\+[rx]*w\S*)\s",  # writable by everyone
+    r"(?<![\w.-])chown\b[^;&|\n]*\s(?:-[a-zA-Z]*R|--recursive)",
+    r"(?<![\w.-])(?:pkill|killall)\b[^;&|\n]*\s-(?:9|KILL|SIGKILL)\b|(?<![\w.-])kill\b[^;&|\n]*\s-1(?:\s|$)",
+    r">\s*/(?:etc|boot|dev/(?:sd|nvme|vd|xvd|mmcblk))|(?<![\w.-])tee\b[^;&|\n]*\s/(?:etc|boot)/",
+    r"\b(?:curl|wget)\b[^\n]*\|\s*(?:\w+\s+)?(?:ba|z|da)?sh\b|(?<![\w.-])(?:ba|z)?sh\s+<\(\s*(?:curl|wget)\b",
+    r"(?i)\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b|\bdelete\s+from\s+[\w.\"`]+\s*(?:;|[\"']|$)",
+    r":\(\)\s*\{",  # fork bomb
     r"(?<![\w.-])(?:npm|pnpm|yarn|bun|uv|poetry|cargo|hatch|flit)\b[^;&|\n]*\spublish\b",
     r"(?<![\w.-])(?:twine\s+upload|gem\s+push|docker\s+push|gh\s+release\s+create)\b",
     r"(?<![\w.-])(?:vercel|netlify|wrangler|fly|flyctl|firebase|serverless|sls|cdk|eb)\b[^;&|\n]*\s(?:deploy|publish|destroy|--prod)\b",

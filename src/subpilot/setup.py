@@ -1,8 +1,9 @@
-"""`subpilot setup`: asks for the Telegram settings and creates the files; `subpilot service`: the systemd unit."""
+"""`subpilot setup`: asks for the Telegram settings and creates the files; `subpilot service`: the systemd service."""
 
 import getpass
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -66,12 +67,9 @@ async def setup(paths: Paths) -> int:
 
 
 def _ask_secrets(secrets: dict[str, str]) -> bool:
-    """Complete the token and the user id from the terminal. False when an answer is unusable."""
-    print("Create a bot with @BotFather, and get your own numeric id from @userinfobot.")
-    keep = " (empty: keep the current one)" if secrets.get("TELEGRAM_BOT_TOKEN") else ""
-    token = _read_hidden(f"Bot token{keep}: ") or secrets.get("TELEGRAM_BOT_TOKEN", "")
-    keep = f" (empty: keep {secrets['TELEGRAM_ALLOWED_USER_ID']})" if secrets.get("TELEGRAM_ALLOWED_USER_ID") else ""
-    user_id = input(f"Your Telegram user id{keep}: ").strip() or secrets.get("TELEGRAM_ALLOWED_USER_ID", "")
+    """Complete the token and the user id, from the environment or the terminal. False when one is unusable."""
+    given = {name: os.environ.get(name, "").strip() for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USER_ID")}
+    token, user_id = given.values() if all(given.values()) else _ask(secrets)
     if not re.fullmatch(r"\d+:[\w-]+", token):
         print("✗ This is not a bot token: it looks like 123456:ABC-DEF…", file=sys.stderr)
         return False
@@ -80,6 +78,14 @@ def _ask_secrets(secrets: dict[str, str]) -> bool:
         return False
     secrets |= {"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_ALLOWED_USER_ID": user_id}
     return True
+
+
+def _ask(secrets: dict[str, str]) -> tuple[str, str]:
+    print("Create a bot with @BotFather, and get your own numeric id from @userinfobot.")
+    keep = " (empty: keep the current one)" if secrets.get("TELEGRAM_BOT_TOKEN") else ""
+    token = _read_hidden(f"Bot token{keep}: ") or secrets.get("TELEGRAM_BOT_TOKEN", "")
+    keep = f" (empty: keep {secrets['TELEGRAM_ALLOWED_USER_ID']})" if secrets.get("TELEGRAM_ALLOWED_USER_ID") else ""
+    return token, input(f"Your Telegram user id{keep}: ").strip() or secrets.get("TELEGRAM_ALLOWED_USER_ID", "")
 
 
 def _read_hidden(question: str) -> str:
@@ -105,16 +111,26 @@ async def _greet(token: str, user_id: int) -> bool:
 
 
 def service(paths: Paths) -> int:
-    """Write the user unit, and print the commands that start it."""
+    """Write the user unit and start it, now and at every boot. Returns the exit code."""
     directory = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
     unit = _UNIT.format(python=_unit_value(sys.executable), home=_unit_value(str(paths.home)),
                         path=_unit_value(os.environ.get("PATH", "")))
     write_atomic(directory / SERVICE, unit)
-    print(f"Wrote {directory / SERVICE}. It holds your current PATH, so that the agents are found.\n\nRun:\n"
-          f"  systemctl --user daemon-reload\n  systemctl --user enable --now {SERVICE}\n"
-          f"  loginctl enable-linger    # keeps it running when you are logged out\n\n"
-          f"Logs: journalctl --user -u {SERVICE} -f")
+    print(f"✓ Wrote {directory / SERVICE}. It holds your current PATH, so that the agents are found.")
+    for command in (["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", SERVICE],
+                    ["systemctl", "--user", "restart", SERVICE], ["loginctl", "enable-linger"]):
+        if not _succeeds(command):
+            print(f"✗ This failed, run it yourself: {' '.join(command)}", file=sys.stderr)
+            return 1
+    print(f"✓ subpilot runs, and starts with the machine.\n  Logs: journalctl --user -u {SERVICE} -f")
     return 0
+
+
+def _succeeds(command: list[str]) -> bool:
+    try:
+        return subprocess.run(command, check=False).returncode == 0
+    except OSError:
+        return False
 
 
 def _unit_value(text: str) -> str:

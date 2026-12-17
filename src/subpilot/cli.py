@@ -19,7 +19,7 @@ def main() -> None:
     commands.add_parser("setup", help="ask for the Telegram settings and create the files")
     commands.add_parser("run", help="run the daemon in the foreground")
     commands.add_parser("doctor", help="check the installation")
-    commands.add_parser("service", help="write the systemd user unit")
+    commands.add_parser("service", help="run the daemon in the background, with systemd")
     command = parser.parse_args().command
     paths = Paths.default()
     try:

@@ -6,6 +6,7 @@ import time
 import httpx
 import pytest
 
+from subpilot import updates
 from subpilot.history import Exchange
 from subpilot.scheduler import Task
 
@@ -188,6 +189,25 @@ async def test_update_command_reports_everything(bot: Harness, monkeypatch: pyte
     bot.telegram.say("/update")
     shown = await bot.shows("✓ subpilot: up to date")
     assert "Claude 2.1.351: up to date" in shown
+
+
+@pytest.mark.parametrize("broken", [False, True])
+async def test_update_of_subpilot_is_undone_when_it_breaks(bot: Harness, monkeypatch: pytest.MonkeyPatch,
+                                                           broken: bool) -> None:
+    commands: list[str] = []
+
+    async def capture(command: list[str], *_: object, **__: object) -> tuple[int, str]:
+        line = " ".join(command)
+        commands.append(line)
+        if "rev-parse" in line:
+            return 0, "new" if any("pull" in earlier for earlier in commands) else "old"
+        return (1, "no module named x") if broken and " -c " in line else (0, "")
+
+    await bot.start()
+    monkeypatch.setattr(updates, "capture", capture)
+    line, changed = await bot.daemon.updates._update_subpilot()
+    assert changed is not broken and any("reset --keep old" in command for command in commands) is broken
+    assert ("still on the previous version: no module named x" in line) is broken
 
 
 async def test_webhook(bot: Harness, unused_tcp_port: int) -> None:

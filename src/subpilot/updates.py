@@ -17,6 +17,8 @@ SERVICE = "subpilot.service"
 _UPDATE_TIMEOUT_S = 900
 _IDLE_CHECK_S = 5.0
 _SOURCE = Path(__file__).resolve().parents[2]
+# The new version loads and accepts the configuration.
+_CHECK = "from subpilot import cli, config, paths; config.load(paths.Paths.default())"
 
 
 class Updates:
@@ -72,18 +74,28 @@ class Updates:
             code, output = await capture([uv, "tool", "upgrade", "subpilot"], timeout=_UPDATE_TIMEOUT_S)
             changed = code == 0 and "Updated" in output
         else:
-            git = ["git", "-C", str(_SOURCE)]
-            _, before = await capture([*git, "rev-parse", "HEAD"])
-            code, output = await capture([*git, "pull", "--ff-only"], timeout=_UPDATE_TIMEOUT_S)
-            _, after = await capture([*git, "rev-parse", "HEAD"])
-            changed = code == 0 and before != after
-            if changed:  # --inexact keeps the optional extras
-                environment = {**os.environ, "UV_PYTHON": sys.executable}
-                code, output = await capture([uv, "sync", "--inexact", "--project", str(_SOURCE)], environment,
-                                             timeout=_UPDATE_TIMEOUT_S)
+            code, output, changed = await self._update_checkout(uv)
         if code != 0:
-            return f"❌ subpilot: update failed: {output[-300:]}", False
+            return f"❌ subpilot: update failed, still on the previous version: {output[-300:]}", False
         return ("✓ subpilot: updated" if changed else "✓ subpilot: up to date"), changed
+
+    async def _update_checkout(self, uv: str) -> tuple[int, str, bool]:
+        """(exit code, output, whether the version changed). Goes back when the new version does not start."""
+        git = ["git", "-C", str(_SOURCE)]
+        # --inexact keeps the optional extras.
+        sync = [uv, "sync", "--inexact", "--no-dev", "--project", str(_SOURCE)]
+        _, before = await capture([*git, "rev-parse", "HEAD"])
+        code, output = await capture([*git, "pull", "--ff-only"], timeout=_UPDATE_TIMEOUT_S)
+        _, after = await capture([*git, "rev-parse", "HEAD"])
+        if code != 0 or before == after:
+            return code, output, False
+        for step in (sync, [sys.executable, "-c", _CHECK]):
+            code, output = await capture(step, timeout=_UPDATE_TIMEOUT_S)
+            if code != 0:
+                await capture([*git, "reset", "--keep", before])
+                await capture(sync, timeout=_UPDATE_TIMEOUT_S)
+                return code, output, False
+        return 0, output, True
 
     async def _restart(self) -> None:
         if "INVOCATION_ID" not in os.environ:  # set by systemd
