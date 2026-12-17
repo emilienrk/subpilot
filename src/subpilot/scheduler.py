@@ -124,12 +124,21 @@ class Scheduler:
         return True
 
     async def loop(self) -> None:
-        for task in list(self.tasks):
-            if task.last_result == "running":
-                self._advance(task)
-                await self._interrupted(task)
-                task.last_result = "interrupted"
-                self._save()
+        async with asyncio.TaskGroup() as notices:
+            for task in self.tasks:
+                if task.last_result == "running":
+                    self._advance(task)
+                    notices.create_task(self._notify(task))
+            await self._schedule()
+
+    async def _notify(self, task: Task) -> None:
+        started = task.last_started
+        await self._interrupted(task)
+        if task.last_started == started:
+            task.last_result = "interrupted"
+            self._save()
+
+    async def _schedule(self) -> None:
         while True:
             now = time.time()
             for task in [task for task in self.tasks if task.next_run is not None and task.next_run <= now]:

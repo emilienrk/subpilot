@@ -198,6 +198,29 @@ async def test_tasks_command(bot: Harness) -> None:
     await bot.shows("Task deleted: Job")
 
 
+async def test_blocked_interruption_card_does_not_delay_other_tasks(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    from subpilot.task_runs import TaskRuns
+
+    await bot.start()
+    interrupted = add(bot, "SAY interrupted")
+    due = add(bot, "SAY on time")
+    await bot.stop()
+    interrupted.last_result = "running"
+    due.next_run = PAST
+    bot.daemon.scheduler._save()
+    waiting = asyncio.Event()
+
+    async def blocked(self: TaskRuns, task: Task) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(TaskRuns, "interrupted", blocked)
+    await bot.start()
+    await bot.until(waiting.is_set)
+    await bot.shows("on time")
+    assert len(bot.calls()) == 1
+
+
 async def test_memory_review_and_undo(bot: Harness) -> None:
     await bot.start()
     review = bot.daemon.review
