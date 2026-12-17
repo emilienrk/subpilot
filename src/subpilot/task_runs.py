@@ -135,5 +135,5 @@ class TaskRuns:
                 return self._card(task, heading, full)
             return Button(label, choose)
 
-        choices = [choice(backend.label, name) for name, backend in self._engine.backends.items()]
+        choices = [choice(backend.label, name) for name, backend in self._engine.installed.items()]
         return Card(f"Which agent runs “{task.name}”?", [[choice("The active one", None)], *([c] for c in choices)])

@@ -15,7 +15,7 @@ from typing import Any
 from . import prompts, voice
 from .backends import Backend
 from .buttons import Button, Buttons, Card
-from .config import Config
+from .config import Config, ConfigError
 from .delivery import Delivery, duration
 from .history import RECENT_EXCHANGES, Exchange, History, as_text, missed_by
 from .live_view import live_view, typing
@@ -53,6 +53,12 @@ class Engine:
         self._buttons = buttons
         self._delivery = delivery
         self.backends = backends
+        installed = self.installed
+        if not installed:
+            raise ConfigError("No enabled agent is installed. Install a CLI or check its path in config.yaml.")
+        if state.active_backend not in installed:
+            default = config.default_backend
+            state.active_backend = default if default in installed else next(iter(installed))
         self.queue: list[Message] = []
         self.current: Turn | None = None
         self._current_conversation: Conversation | None = None
@@ -64,6 +70,10 @@ class Engine:
         self._background_lock = asyncio.Lock()
         self.turns: dict[str, Turn] = {}  # every running turn, by id
         self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def installed(self) -> dict[str, Backend]:
+        return {name: backend for name, backend in self.backends.items() if backend.find_binary()}
 
     # ── the queue ──
 
@@ -349,7 +359,7 @@ class Engine:
                 await self.submit(again)
             return Button(f"Continue with {self.backends[name].label}", switch)
 
-        others = [[continue_with(name)] for name in self.backends if name != turn.backend.name]
+        others = [[continue_with(name)] for name in self.installed if name != turn.backend.name]
         text = f"⛔ {turn.backend.label}'s quota is used up: {turn.run.error[-_ERROR_CHARS:]}"
         await self._buttons.send(turn.topic, Card(text, others))
 
@@ -405,9 +415,10 @@ class Engine:
 
         An agent whose quota is used up is replaced by the next enabled one."""
         async with self._background_lock:
-            first = backend if backend in self.backends else self._state.active_backend
+            installed = self.installed
+            first = backend if backend in installed else self._state.active_backend
             notices = []
-            for name in (first, *(other for other in self.backends if other != first)):
+            for name in (first, *(other for other in installed if other != first)):
                 await asyncio.to_thread(self._workspace.prepare)
                 turn = self._turn(self.backends[name], topic, lambda: prompt, self._state.model_for(name))
                 await self._execute(turn)

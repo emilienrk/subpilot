@@ -40,6 +40,9 @@ uv run subpilot run          # try it, then stop it with Ctrl+C
 uv run subpilot service      # run it in the background, now and at every boot
 ```
 
+On first setup the first installed CLI in the order Claude, Antigravity, opencode, Codex becomes the default.
+Only installed, enabled agents are offered. Restart after installing your first CLI.
+
 Then, in Telegram: `/login` signs your agents in, and `/init` introduces you. `/doctor` (or `subpilot doctor`) checks the
 installation.
 

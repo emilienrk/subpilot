@@ -183,8 +183,8 @@ class Daemon:
             return {"text": "\n".join(lines) or "No task."}
         if action == "create":
             backend = arguments.get("agent")
-            if backend is not None and backend not in self.engine.backends:
-                raise ValueError(f"{backend} is not enabled")
+            if backend is not None and backend not in self.engine.installed:
+                raise ValueError(f"{backend} is not installed or enabled")
             task = self.scheduler.add(str(arguments.get("name") or ""), str(arguments.get("schedule") or ""),
                                       str(arguments.get("prompt") or ""), backend, topic)
             await self.task_runs.announce(task)

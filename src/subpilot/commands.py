@@ -180,7 +180,7 @@ class Commands:
             backend = self._engine.backends[name]
             return Card(f"{backend.mark} {backend.label} answers from now on.")
 
-        names = {name: backend.label for name, backend in self._engine.backends.items()}
+        names = {name: backend.label for name, backend in self._engine.installed.items()}
         await self._choose(message, arguments, f"Agent: {self._active().label}", names, switch)
 
     async def _model(self, message: Message, arguments: str) -> None:
@@ -278,7 +278,7 @@ class Commands:
             self._engine.spawn(self._logins.run(self._engine.backends[name], message.topic))
             return Card(f"🔑 {self._engine.backends[name].label}: one moment…")
 
-        names = {name: backend.label for name, backend in self._engine.backends.items()}
+        names = {name: backend.label for name, backend in self._engine.installed.items()}
         await self._choose(message, arguments, "Which agent signs in?", names, sign_in)
 
     async def _doctor(self, message: Message, arguments: str) -> None:

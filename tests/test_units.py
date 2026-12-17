@@ -144,7 +144,12 @@ async def test_setup_asks_nothing_when_the_environment_answers(tmp_path: Path, m
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:TEST-token")
     monkeypatch.setenv("TELEGRAM_ALLOWED_USER_ID", "4242")
+    codex = tmp_path / ".local/bin/codex"
+    codex.parent.mkdir(parents=True)
+    codex.write_text("#!/bin/sh\necho 'test 1.0'\n")
+    codex.chmod(0o700)
     assert await setup.setup(Paths(tmp_path / "home")) == 0
+    assert load(Paths(tmp_path / "home")).default_backend == "codex"
     assert load_env(tmp_path / "home/.env")["TELEGRAM_ALLOWED_USER_ID"] == "4242"
 
 

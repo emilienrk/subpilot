@@ -126,11 +126,18 @@ async def test_failure_shows_the_output_and_a_retry_button(bot: Harness, agent: 
     await bot.shows("ECHO hello")
 
 
-async def test_a_missing_cli_is_explained(bot: Harness) -> None:
+async def test_missing_cli_is_not_selected_or_offered(bot: Harness) -> None:
     bot.configure(backends={"claude": {"path": "/nowhere/claude"}})
     await bot.start()
     bot.telegram.say("hello")
-    await bot.shows("claude is not installed")
+    await bot.shows("ECHO hello")
+    assert bot.calls()[0]["agent"] == "agy"
+    bot.telegram.say("/backend")
+    await bot.shows("Agent: Antigravity")
+    assert bot.telegram.labels() == ["Antigravity", "opencode", "Codex"]
+    (bot.fakes / "agy").unlink()
+    bot.telegram.say("again")
+    await bot.shows("agy is not installed")
 
 
 async def test_message_during_a_turn_is_given_to_claude_live(bot: Harness) -> None:

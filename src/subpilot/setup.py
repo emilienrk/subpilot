@@ -51,13 +51,16 @@ async def setup(paths: Paths) -> int:
     if not _ask_secrets(secrets):
         return 1
     write_atomic(paths.env, "".join(f"{key}={value}\n" for key, value in secrets.items()), 0o600)
-    if not paths.config.exists():
-        write_atomic(paths.config, _CONFIG)
     config = load(paths)
+    backends = create(config, paths)
+    installed = [name for name, backend in backends.items() if backend.find_binary()]
+    if not paths.config.exists():
+        default = f"default_backend: {installed[0]}\n" if installed else ""
+        write_atomic(paths.config, _CONFIG + default)
     Workspace(paths, config).prepare()
     reachable = await _greet(config.token, config.user_id)
     print("\nAgents:")
-    for backend in create(config, paths).values():
+    for backend in backends.values():
         version = await backend.version() if backend.find_binary() else ""
         problem = await backend.login_problem() if version else "not found"
         print(" ".join(part for part in (" ", "✗" if problem else "✓", backend.label, version, problem) if part))
