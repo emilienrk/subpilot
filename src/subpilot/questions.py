@@ -19,7 +19,7 @@ class Questions:
         return NO_ANSWER if answer is None else answer
 
     def answer_with_text(self, topic: int, text: str) -> bool:
-        """Free text answers the oldest open question; buttons always target their own question."""
+        """Login codes take precedence; otherwise answer the oldest open question."""
         for future in self._waiting_for_text.get(topic, []):
             if text and not future.done():
                 future.set_result(text)
@@ -27,7 +27,8 @@ class Questions:
         return False
 
     async def wait(self, topic: int, text: str, options: list[str], accept_text: bool,
-                   withdrawn: str = "⌛ Withdrawn: the agent stopped.", expired: str = _EXPIRED) -> str | None:
+                   withdrawn: str = "⌛ Withdrawn: the agent stopped.", expired: str = _EXPIRED,
+                   login: bool = False) -> str | None:
         """The option pressed or the text sent, None after 10 minutes. The last two are notes left on the message."""
         future: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
 
@@ -45,7 +46,8 @@ class Questions:
         card = Card(text, [[button(option)] for option in options])
         key = await self._buttons.send(topic, card, on_expire=give_up, expired_note=expired)
         if accept_text:
-            self._waiting_for_text.setdefault(topic, []).append(future)
+            waiting = self._waiting_for_text.setdefault(topic, [])
+            waiting.insert(0 if login else len(waiting), future)
         try:
             return await future
         finally:

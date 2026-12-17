@@ -49,3 +49,18 @@ async def test_login_refused_then_cancelled(bot: Harness) -> None:
     await bot.until(lambda: "Cancel" in bot.telegram.labels())
     bot.telegram.press("Cancel")
     await bot.shows("login cancelled")
+
+
+async def test_login_code_precedes_open_agent_question(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say('TOOL ask_user {"question": "Which colour?"}')
+    await bot.shows("Which colour?")
+    bot.telegram.say("/login agy")
+    await bot.shows("Send me the code")
+    bot.telegram.say("good#code")
+    await bot.shows("✅ signed in")
+    bot.telegram.say("blue")
+    await bot.shows("blue\n")
+    await bot.idle()
+    assert len(bot.calls()) == 1
+    assert "good#code" not in bot.paths.history.read_text()

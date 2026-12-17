@@ -88,7 +88,7 @@ class Login:
             steps.append("2. Send me the code that it gives you.")
         asking = asyncio.create_task(self._questions.wait(
             topic, f"🔑 {backend.mark} **{backend.label}**\n" + "\n".join(steps), ["Cancel"],
-            accept_text=backend.login_takes_code, withdrawn="", expired="⌛ Too late: send /login again."))
+            accept_text=backend.login_takes_code, login=True, withdrawn="", expired="⌛ Too late: send /login again."))
         ended = asyncio.create_task(wait_exit(process, float("inf")))
         try:
             await asyncio.wait((asking, ended), return_when=asyncio.FIRST_COMPLETED)
