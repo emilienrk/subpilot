@@ -7,8 +7,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from subpilot import cli, cron, setup
+from subpilot import cli, cron, setup, uninstall
 from subpilot.config import ConfigError, load, load_env, require_telegram
+from subpilot.daemon import AlreadyRunning, Lock
 from subpilot.markdown import split, to_html
 from subpilot.paths import Paths
 from subpilot.telegram import Telegram
@@ -192,6 +193,40 @@ async def test_setup_installs_agents_and_asks_which_one_answers(tmp_path: Path, 
     assert len(installed) == 1 and "https://chatgpt.com/codex/install.sh" in installed[0]
     assert "Numbers among 2 3 4" in questions[0] and questions[-1].endswith("claude, codex [codex]: ")
     assert load(Paths(tmp_path / "home")).default_backend == "claude"
+
+
+@pytest.mark.parametrize(("answers", "left"), [
+    (["1"], {".env", "workspace", "mine.txt"}), (["2", "yes"], {"mine.txt"}),
+    (["2", "no"], {".env", "workspace", "mine.txt", "app"}), ([""], {".env", "workspace", "mine.txt", "app"})])
+def test_uninstall(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: list[str], left: set[str]) -> None:
+    commands: list[str] = []
+    replies = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda _: next(replies))
+    monkeypatch.setattr(subprocess, "run", lambda command, **_: commands.append(" ".join(command)))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    paths = Paths(tmp_path / "home")
+    command, unit = tmp_path / ".local/bin/subpilot", tmp_path / "config/systemd/user/subpilot.service"
+    for directory in (paths.workspace, paths.home / "app/bin", command.parent, unit.parent):
+        directory.mkdir(parents=True)
+    for file in (paths.env, paths.home / "mine.txt", paths.home / "app/bin/subpilot", unit):
+        file.touch()
+    command.symlink_to(paths.home / "app/bin/subpilot")
+    removed = "app" not in left
+    assert uninstall.uninstall(paths) == (0 if removed else 1)
+    assert {path.name for path in paths.home.iterdir()} == left
+    assert command.is_symlink() is unit.exists() is not removed
+    assert any("disable --now subpilot.service" in line for line in commands) is removed
+
+
+def test_uninstall_refuses_while_the_daemon_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths = Paths(tmp_path / "home")
+    paths.workspace.mkdir(parents=True)
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    with Lock(paths.lock), pytest.raises(AlreadyRunning):
+        uninstall.uninstall(paths)
+    assert paths.workspace.is_dir()
 
 
 def test_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

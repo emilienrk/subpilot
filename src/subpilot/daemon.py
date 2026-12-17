@@ -72,7 +72,7 @@ class Daemon:
 
     async def run(self) -> None:
         """Until cancelled."""
-        with _Lock(self.paths.lock):
+        with Lock(self.paths.lock):
             self.workspace.prepare()
             servers = [await ipc.serve(self.paths.socket, self._on_agent_request)]
             if self.config.webhook.enabled:
@@ -217,7 +217,7 @@ class Daemon:
         return {"text": f"{task.name}: {action} done."}
 
 
-class _Lock:
+class Lock:
     """An exclusive lock on a file, released by the system when the process ends."""
 
     def __init__(self, path: Path) -> None:

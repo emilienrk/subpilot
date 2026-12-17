@@ -145,13 +145,16 @@ async def _greet(token: str, user_id: int) -> bool:
         await telegram.close()
 
 
+def unit_path() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user" / SERVICE
+
+
 def service(paths: Paths) -> int:
     """Write the user unit and start it, now and at every boot. Returns the exit code."""
-    directory = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
     unit = _UNIT.format(python=_unit_value(sys.executable), home=_unit_value(str(paths.home)),
                         path=_unit_value(os.environ.get("PATH", "")))
-    write_atomic(directory / SERVICE, unit)
-    print(f"✓ Wrote {directory / SERVICE}. It holds your current PATH, so that the agents are found.")
+    write_atomic(unit_path(), unit)
+    print(f"✓ Wrote {unit_path()}. It holds your current PATH, so that the agents are found.")
     for command in (["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", SERVICE],
                     ["systemctl", "--user", "restart", SERVICE], ["loginctl", "enable-linger"]):
         if not _succeeds(command):

@@ -42,6 +42,16 @@ class Paths:
         return self.home / "daemon.lock"
 
     @property
+    def conversations(self) -> Path:
+        return self.home / "conversations"
+
+    @property
+    def data(self) -> tuple[Path, ...]:
+        """Everything that subpilot writes in its home, its code excepted."""
+        return (self.config, self.env, self.state, self.tasks, self.history, self.socket, self.lock, self.conversations,
+                self.workspace)
+
+    @property
     def workspace(self) -> Path:
         return self.home / "workspace"
 

@@ -6,7 +6,7 @@ import logging
 import os
 import sys
 
-from . import daemon, doctor, setup
+from . import daemon, doctor, setup, uninstall
 from .backends import create
 from .config import ConfigError, load
 from .paths import Paths
@@ -20,6 +20,7 @@ def main() -> None:
     commands.add_parser("run", help="run the daemon in the foreground")
     commands.add_parser("doctor", help="check the installation")
     commands.add_parser("service", help="run the daemon in the background, with systemd")
+    commands.add_parser("uninstall", help="remove subpilot, and your data if you want")
     command = parser.parse_args().command
     paths = Paths.default()
     try:
@@ -37,6 +38,8 @@ def _run(command: str, paths: Paths) -> int:
         return asyncio.run(setup.setup(paths))
     if command == "service":
         return setup.service(paths)
+    if command == "uninstall":
+        return uninstall.uninstall(paths)
     if command == "doctor":
         return asyncio.run(_doctor(paths))
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

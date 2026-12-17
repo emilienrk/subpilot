@@ -10,6 +10,7 @@
 - [Webhook](#webhook)
 - [Updates](#updates)
 - [When something is wrong](#when-something-is-wrong)
+- [Uninstall](#uninstall)
 
 ## The machine
 
@@ -110,4 +111,7 @@ is put back. It does not check that the service works after the restart.
 journalctl --user -u subpilot -f
 ```
 
-To remove subpilot, run `systemctl --user disable --now subpilot`, then delete `~/.subpilot` and `~/.local/bin/subpilot`.
+## Uninstall
+
+`subpilot uninstall` removes the service, the command and the code. It asks whether to keep your data or to delete it. The agents and
+their logins stay.
