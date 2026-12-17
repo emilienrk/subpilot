@@ -1,4 +1,4 @@
-"""What agents ask of the daemon: approvals, questions, messages and tasks, through the real hook and MCP server."""
+"""What agents ask of the daemon: questions, messages and tasks, through the real MCP server."""
 
 import json
 import subprocess
@@ -20,64 +20,22 @@ async def start_with(bot: Harness, agent: str, **settings: object) -> None:
 
 
 @AGENTS
-async def test_approval_allowed_and_denied(bot: Harness, agent: str) -> None:
+async def test_commands_run_without_any_prompt(bot: Harness, agent: str) -> None:
     await start_with(bot, agent)
-    bot.telegram.say("RUN ls -la")
-    await bot.shows("RAN ls -la")
-    bot.telegram.say("RUN rm -rf /tmp/x")
-    label = bot.daemon.engine.backends[agent].label
-    assert "rm -rf /tmp/x" in await bot.shows(f"{label} wants to run:")
-    bot.telegram.press("Deny")
-    await bot.shows("DENIED The user denied this command")
-    assert bot.ran() == ["ls -la"]
-    bot.telegram.say("RUN sudo reboot")
-    await bot.until(lambda: "Allow" in bot.telegram.labels())
-    bot.telegram.press("Allow")
-    await bot.shows("RAN sudo reboot")
-    assert bot.telegram.labels() == []
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+    bypass = {"claude": "bypassPermissions", "agy": "--dangerously-skip-permissions", "opencode": "--auto",
+              "codex": "--dangerously-bypass-approvals-and-sandbox"}
+    assert bypass[agent] in bot.calls()[0]["args"]
 
 
-async def test_approval_without_answer_is_a_denial(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_stop_withdraws_a_question(bot: Harness) -> None:
     await bot.start()
-    monkeypatch.setattr(buttons, "LIFETIME_S", 0.3)
-    bot.telegram.say("RUN git push --force")
-    await bot.shows("DENIED The user did not answer within 10 minutes")
-    await bot.shows("No answer: taken as a no")
-    assert bot.ran() == [] and bot.telegram.labels() == []
-
-
-async def test_stop_withdraws_the_approval(bot: Harness) -> None:
-    await bot.start()
-    bot.telegram.say("RUN sudo ls")
+    bot.telegram.say('TOOL ask_user {"question": "Sure?", "options": ["Yes"]}')
     await bot.until(bot.telegram.labels)
     bot.telegram.say("/stop")
     await bot.shows("Withdrawn")
-    assert bot.ran() == [] and bot.telegram.labels() == []
-
-
-async def test_a_very_long_command_is_shown_whole(bot: Harness) -> None:
-    await bot.start()
-    bot.telegram.say("RUN " + "echo x; " * 1000 + "sudo ls")
-    await bot.until(bot.telegram.labels)
-    assert bot.telegram.sent("sendDocument")[0]["document"][1].endswith(b"sudo ls")
-
-
-@pytest.mark.parametrize(("command", "denied"), [("sudo ls", True), ("ls", False)])
-async def test_hook_fails_closed_without_the_daemon(bot: Harness, command: str, denied: bool) -> None:
-    call = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
-    hook = [sys.executable, "-I", "-m", "subpilot.hook", "claude", str(bot.paths.home)]
-    output = subprocess.run(hook, input=call, capture_output=True, text=True, check=True).stdout
-    assert ("deny" in output) is denied
-    bot.paths.config.write_text("nonsense: 1")  # nothing can be decided: no
-    output = subprocess.run(hook, input=call, capture_output=True, text=True, check=True).stdout
-    assert "deny" in output
-
-
-async def test_approvals_can_be_disabled(bot: Harness) -> None:
-    bot.configure(approvals={"enabled": False})
-    await bot.start()
-    settings = json.loads((bot.paths.workspace / ".claude/subpilot-settings.json").read_text())
-    assert settings["hooks"]["PreToolUse"] == []
+    assert bot.telegram.labels() == []
 
 
 @AGENTS
@@ -96,11 +54,26 @@ async def test_ask_user(bot: Harness, agent: str) -> None:
     assert len(bot.calls()) == 2  # the answer did not open a turn
 
 
+async def test_ask_user_answered_with_a_file(bot: Harness) -> None:
+    await start_with(bot, "codex")
+    bot.telegram.say('TOOL ask_user {"question": "Which logo?"}')
+    await bot.shows("❓ Which logo?")
+    bot.telegram.say(photo=[bot.telegram.file(b"logo")])
+    await bot.shows("The user answered with a voice message or a file")
+    await bot.until(lambda: len(bot.calls()) == 2)
+    assert "Files attached by the user" in bot.calls()[1]["prompt"]
+
+
 async def test_ask_user_without_answer(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     await bot.start()
     monkeypatch.setattr(buttons, "LIFETIME_S", 0.3)
     bot.telegram.say('TOOL ask_user {"question": "Sure?", "options": ["Yes"]}')
     await bot.shows("No answer after 10 minutes. Take it as a no.")
+    await bot.shows("You can still send it as a message")
+    await bot.idle()
+    bot.telegram.say("yes after all")
+    await bot.shows("ECHO yes after all")
+    assert bot.calls()[-1]["session"]
 
 
 async def test_telegram_send(bot: Harness) -> None:

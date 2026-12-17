@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from . import ipc, webhook
+from . import ipc, prompts, webhook
 from .backends import create
 from .buttons import Buttons
 from .commands import Commands
@@ -54,7 +54,7 @@ class Daemon:
         self.delivery = Delivery(self.telegram, config, paths)
         self.engine = Engine(config, self.state, self.history, self.workspace, self.telegram, self.buttons,
                              self.delivery, create(config, paths))
-        self.questions = Questions(self.telegram, self.buttons, self.state, config, paths.out)
+        self.questions = Questions(self.buttons)
         self.review = MemoryReview(paths, self.state, self.history, self.engine, self.buttons)
         self.updates = Updates(self.engine, self.telegram, self.state)
         self.task_runs = TaskRuns(config, self.engine, self.telegram, self.buttons, self.delivery,
@@ -64,7 +64,7 @@ class Daemon:
                                  self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions))
         self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message, self.buttons.press)
         self._agent_requests: dict[str, Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]] = {
-            "approve": self._approve, "task": self._task, "telegram_send": self._telegram_send,
+            "task": self._task, "telegram_send": self._telegram_send,
             "ask_user": self._ask_user}
 
     async def run(self) -> None:
@@ -131,14 +131,16 @@ class Daemon:
     async def _on_message(self, message: Message) -> None:
         if await self.commands.handle(message):
             return
-        if not message.files and self.questions.answer_with_text(message.topic, message.text):
+        attached = bool(message.files or message.voices)
+        answer = prompts.ANSWER_ATTACHED if attached else message.text
+        if self.questions.answer_with_text(message.topic, answer) and not attached:
             return
         await self.engine.submit([message])
 
     async def _on_webhook(self, name: str, payload: str) -> None:
         await webhook.answer_event(self.engine, self.delivery, self.config, name, payload)
 
-    # ── requests of the agents' hook and MCP server ──
+    # ── requests of the agents' MCP server ──
 
     async def _on_agent_request(self, request: dict[str, Any]) -> dict[str, Any]:
         operation = request.get("op")
@@ -153,9 +155,6 @@ class Daemon:
             return await handler(request, str(request.get("agent")), turn.topic if turn else 0)
         except (ValueError, KeyError, TelegramError) as error:
             return {"error": str(error)}
-
-    async def _approve(self, request: dict[str, Any], agent: str, topic: int) -> dict[str, Any]:
-        return {"deny": await self.questions.approve(self.engine.backends[agent], topic, str(request["command"]))}
 
     async def _ask_user(self, request: dict[str, Any], agent: str, topic: int) -> dict[str, Any]:
         arguments = request["arguments"]

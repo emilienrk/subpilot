@@ -283,7 +283,7 @@ class Commands:
 
     async def _doctor(self, message: Message, arguments: str) -> None:
         async def check() -> None:
-            lines = await doctor.report(self._config, self._paths, self._state, self._engine.backends)
+            lines = await doctor.report(self._config, self._paths, self._engine.backends)
             await self._say(message, "\n".join(lines))
         self._engine.spawn(check())
 

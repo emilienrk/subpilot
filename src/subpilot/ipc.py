@@ -15,7 +15,7 @@ _MAX_REQUEST = 16 * 1024 * 1024
 
 
 def request(path: Path, message: dict[str, Any], timeout: float) -> dict[str, Any]:
-    """Blocking client, for the hook and the MCP server. Raises OSError or ValueError when there is no answer."""
+    """Blocking client, for the MCP server. Raises OSError or ValueError when there is no answer."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(timeout)
         client.connect(str(path))

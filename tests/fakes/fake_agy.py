@@ -74,10 +74,8 @@ def main() -> None:
     step(2, "tool", **call)
     if current == "steer" and "while you were working" not in prompt:
         pause_for(20)  # more work after that action: a new message pauses it there
-    hooks = json.loads(Path(".agents/hooks.json").read_text())["subpilot"]["PreToolUse"]
     server = json.loads(Path(".agents/mcp_config.json").read_text())["mcpServers"]["subpilot"]
-    text = answer(prompt, hooks[0]["hooks"][0]["command"],
-                  lambda command: {"toolCall": {"name": "run_command", "args": {"CommandLine": command}}}, server)
+    text = answer(prompt, server)
     step(3, "agent_response", text_delta=text)
     result(conversation, text)
 

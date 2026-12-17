@@ -43,8 +43,6 @@ def main() -> None:
     if mode("claude") == "overloaded" and once("claude-overloaded"):
         emit({"type": "result", "subtype": "success", "is_error": True, "result": "API Error: 529 overloaded"})
         return
-    settings = json.loads(Path(option("--settings")).read_text())
-    hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] if settings["hooks"]["PreToolUse"] else "echo {}"
     server = json.loads(Path(option("--mcp-config")).read_text())["mcpServers"]["subpilot"]
     emit({"type": "stream_event", "event": {"type": "message_start"}})
     emit({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Looking."}}})
@@ -52,7 +50,7 @@ def main() -> None:
         {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls projects"}}]}})
     pause_for({"slow": 60, "steer": 1.5, "working": 4}.get(mode("claude"), 0.05))
     emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]}})
-    text = answer(prompt, hook, lambda command: {"tool_name": "Bash", "tool_input": {"command": command}}, server)
+    text = answer(prompt, server)
     while mode("claude") == "steer" and select.select([sys.stdin], [], [], 0)[0]:
         text += " ALSO " + json.loads(sys.stdin.readline())["message"]["content"]
     if mode("claude") == "child":

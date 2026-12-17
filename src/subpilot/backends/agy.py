@@ -31,8 +31,6 @@ class Agy(Backend):
     logins: ClassVar = {"Google": ("login", "--no-browser")}
     login_takes_code = True
     forwarded = ("compact", "goal", "boost", "swarm")
-    blocking_note = "blocking NOT confirmed: ask for `sudo -n true` and press Deny to test it"
-    blocking_confirmed = False
     failures = (
         (Failure.TRANSIENT, re.compile(r"No capacity available|not logged into Antigravity|code 500", re.I)),
         (Failure.QUOTA, re.compile(r"RESOURCE_EXHAUSTED|quota|rate.?limit|code 429", re.I)),

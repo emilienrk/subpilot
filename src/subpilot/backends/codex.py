@@ -27,7 +27,7 @@ class Codex(Backend):
         # config.toml stays out: subpilot is the only place where agents are configured.
         trust = f'projects={{{json.dumps(str(self.paths.workspace))}={{trust_level="trusted"}}}}'
         arguments = ["exec", *(["resume", run.session] if run.session else []), "--json", "--skip-git-repo-check",
-                     "--ignore-user-config", "-c", trust, "--dangerously-bypass-hook-trust",
+                     "--ignore-user-config", "-c", trust,
                      "--dangerously-bypass-approvals-and-sandbox"]
         if run.model:
             arguments += ["-m", run.model]

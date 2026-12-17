@@ -30,8 +30,6 @@ class Backend(ABC):
     logins: ClassVar[dict[str, tuple[str, ...]]]  # account -> the CLI's login command, which prints a link
     login_takes_code: ClassVar[bool] = False  # the page gives a code to write on the command's stdin
     update_command: ClassVar[tuple[str, ...]] = ("update",)
-    blocking_note: ClassVar[str] = "blocking confirmed on the real CLI"
-    blocking_confirmed: ClassVar[bool] = True
     failures: ClassVar[tuple[tuple[Failure, re.Pattern[str]], ...]]  # the first match wins
 
     def __init__(self, config: Config, paths: Paths) -> None:

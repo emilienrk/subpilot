@@ -68,11 +68,6 @@ class Harness:
         lines = file.read_text().splitlines() if file.exists() else []
         return [call for call in map(json.loads, lines) if agent in (None, call["agent"])]
 
-    def ran(self) -> list[str]:
-        """The commands that the fake agents really ran."""
-        file = self.fakes / "ran.txt"
-        return file.read_text().splitlines() if file.exists() else []
-
     async def until(self, condition: Callable[[], Any], timeout: float = 15) -> Any:
         deadline = asyncio.get_running_loop().time() + timeout
         while not (value := condition()):

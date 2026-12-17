@@ -208,7 +208,7 @@ async def test_information_commands(bot: Harness) -> None:
     await bot.shows("/compact")
     bot.telegram.say("/doctor")
     report = await bot.shows("the daemon is running")
-    assert "Claude 2.1.351, logged in" in report and "blocking NOT confirmed" in report
+    assert "Claude 2.1.351, logged in" in report
     bot.telegram.say("/backend agy")
     bot.telegram.say("/status")
     await bot.shows("Gemini: weekly 73% left")

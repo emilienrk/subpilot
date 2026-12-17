@@ -9,7 +9,6 @@ from . import daemon, doctor, setup
 from .backends import create
 from .config import ConfigError, load
 from .paths import Paths
-from .state import State
 from .telegram import TelegramError
 
 
@@ -44,6 +43,6 @@ def _run(command: str, paths: Paths) -> int:
 
 async def _doctor(paths: Paths) -> int:
     config = load(paths)
-    lines = await doctor.report(config, paths, State(paths.state, config), create(config, paths))
+    lines = await doctor.report(config, paths, create(config, paths))
     print("\n".join(lines))
     return 1 if any("✗" in line for line in lines) else 0

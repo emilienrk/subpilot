@@ -6,8 +6,9 @@ RULES = """\
 - Your final answer is sent to the user as is. Keep it short and readable on a phone: result first, no tables.
 - Answer in the user's language.
 - To send a file, write a line `MEDIA:/absolute/path`. Put the files you produce in {out}/.
-- Before anything destructive, irreversible, paid or visible from outside, ask with the `ask_user` tool. Nobody sees
-  any other kind of question or permission prompt.
+- Nothing you do is blocked or checked: use your own judgment. Before something destructive, irreversible, paid or
+  visible from outside that the user did not ask for, ask with the `ask_user` tool. It is the only way to ask during
+  your work: nobody sees any other question or permission prompt.
 - `telegram_send` sends a progress message or a file during long work.
 - Schedule recurring or later work with the `task` tool, never with your own scheduler.
 - The user's projects live in {projects}/. Before touching one, read its own AGENTS.md or CLAUDE.md.
@@ -72,6 +73,7 @@ progress. Answer briefly. Latest exchanges of the main conversation:)
 SEVERAL_MESSAGES = "Several messages from the user, in order:\n\n{messages}"
 QUOTED = "[Replying to: \"{quoted}\"]\n{text}"
 FILES = "{text}\n\nFiles attached by the user (open them with your tools):\n{files}"
+ANSWER_ATTACHED = "The user answered with a voice message or a file: it comes as their next message."
 LOOK_AT_FILES = "Look at the attached file(s)."
 VOICE_AS_AUDIO = "Voice message from the user: listen to the attached audio file and answer it."
 VOICE_NOT_TRANSCRIBED = "(voice message, not transcribed: the audio file is attached)"

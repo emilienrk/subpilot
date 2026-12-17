@@ -1,6 +1,7 @@
 """Claude Code (`claude -p`)."""
 
 import json
+import os
 import re
 from datetime import datetime
 from typing import Any, ClassVar
@@ -92,6 +93,8 @@ class Claude(Backend):
             run.finish(True, text)
 
     async def login_problem(self) -> str:
+        if os.geteuid() == 0:
+            return "it refuses to work unattended as root: run subpilot as a normal user"
         _, output = await self.query("auth", "status")
         try:
             logged_in = json.loads(output).get("loggedIn")

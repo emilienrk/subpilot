@@ -1,6 +1,5 @@
 """Stand-in for Codex: the events of `codex exec --json`, as recorded from 0.177.4."""
 
-import json
 import sys
 import uuid
 from pathlib import Path
@@ -42,10 +41,7 @@ def main() -> None:
     emit({"type": "item.completed", "item": {**call, "exit_code": 0, "status": "completed"}})
     if current == "steer" and "while you were working" not in prompt:
         pause_for(20)
-    hooks = json.loads(Path(".codex/hooks.json").read_text())["hooks"]["PreToolUse"]
-    text = answer(prompt, hooks[0]["hooks"][0]["command"],
-                  lambda command: {"tool_name": "Bash", "tool_input": {"command": command}},
-                  toml_server(Path(".codex/config.toml").read_text()))
+    text = answer(prompt, toml_server(Path(".codex/config.toml").read_text()))
     emit({"type": "item.completed", "item": {"id": "item_3", "type": "agent_message", "text": text}})
     emit({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 5}})
 

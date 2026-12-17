@@ -10,7 +10,7 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 - **One assistant**: the same personality, memory, skills and MCP servers for every agent. Switch with `/backend`, the
   recent messages follow. When a quota runs out, another agent takes over.
 - **Scheduled tasks**: "every morning at 8, sum up my mail". A weekly review keeps the memory up to date, and can be undone.
-- **Approvals**: dangerous commands wait for your Allow or Deny.
+- **Questions**: when an agent needs your choice, it asks with buttons and waits for your answer.
 - **Webhook and nightly updates** of the agents.
 
 ## Install
@@ -80,10 +80,6 @@ mcp_servers: {}
 #    command: npx
 #    args: [-y, some-mcp-server]
 #    env: {KEY: value}
-approvals:
-  enabled: true
-  patterns: [...]              # regular expressions, replaces the built-in list
-  extra_patterns: []           # added to it
 webhook:
   enabled: false
   port: 8765
@@ -105,11 +101,9 @@ curl -H "X-Subpilot-Secret: $WEBHOOK_SECRET" -d '{"status": "down"}' http://127.
 ## Security
 
 - Only your private chat is heard. Everything else is ignored silently.
-- The agents run unattended, with your user account and without a sandbox. **Whoever controls your Telegram account controls
+- The agents run in their bypass mode: every command runs with your user account, without a sandbox or a confirmation. They
+  are told to ask you before anything destructive, but nothing enforces it. **Whoever controls your Telegram account controls
   the machine.**
-- Approvals are a safety net against mistakes, not a sandbox: they recognize commands by their text, and a script can hide one.
-  Blocking was checked with the real Claude Code, opencode and Codex. It is not confirmed for Antigravity, whose hooks let the
-  command through when they fail.
 - `/login` runs the CLI's own login command. Only its link and a one-time code go through the chat, never a credential.
 - `TELEGRAM_*`, `ANTHROPIC_*` and `*_API_KEY` variables are removed from the agents' environment.
 

@@ -19,32 +19,6 @@ BACKENDS = ("claude", "agy", "opencode", "codex")
 EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 MCP_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
-DEFAULT_APPROVAL_PATTERNS = [
-    r"(?<![\w.-])rm\b[^;&|\n]*?\s(?:-[a-zA-Z]*[rR]|--recursive\b)",
-    r"(?<![\w.-])find\b[^;|\n]*\s-delete\b",
-    r"(?<![\w.-])(?:sudo|doas|pkexec)\b",
-    r"(?<![\w.-])(?:mkfs[\w.]*|fdisk|sfdisk|sgdisk|parted|wipefs|shred)\b",
-    r"(?<![\w.-])dd\b[^;&|\n]*\bof=",
-    r"(?<![\w.-])(?:shutdown|reboot|poweroff|halt)\b",
-    r"(?<![\w.-])systemctl\b[^;&|\n]*\b(?:poweroff|reboot|halt|suspend|hibernate)\b",
-    r"(?<![\w.-])git\b[^;&|\n]*\bpush\b[^;&|\n]*\s(?:--force\S*|--mirror|--delete|-[a-zA-Z]*[fd][a-zA-Z]*|\+\S+)",
-    r"(?<![\w.-])git\b[^;&|\n]*\breset\b[^;&|\n]*--hard\b",
-    r"(?<![\w.-])git\b[^;&|\n]*\bclean\b[^;&|\n]*\s-[a-zA-Z]*f",
-    r"(?<![\w.-])systemctl\b[^;&|\n]*\s(?:stop|restart|disable|mask)\b",
-    r"(?<![\w.-])chmod\b[^;&|\n]*\s(?:0?[0-7]?[0-7][0-7][2367]|[ao]*[ao]\+[rx]*w\S*)\s",  # writable by everyone
-    r"(?<![\w.-])chown\b[^;&|\n]*\s(?:-[a-zA-Z]*R|--recursive)",
-    r"(?<![\w.-])(?:pkill|killall)\b[^;&|\n]*\s-(?:9|KILL|SIGKILL)\b|(?<![\w.-])kill\b[^;&|\n]*\s-1(?:\s|$)",
-    r">\s*/(?:etc|boot|dev/(?:sd|nvme|vd|xvd|mmcblk))|(?<![\w.-])tee\b[^;&|\n]*\s/(?:etc|boot)/",
-    r"\b(?:curl|wget)\b[^\n]*\|\s*(?:\w+\s+)?(?:ba|z|da)?sh\b|(?<![\w.-])(?:ba|z)?sh\s+<\(\s*(?:curl|wget)\b",
-    r"(?i)\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b|\bdelete\s+from\s+[\w.\"`]+\s*(?:;|[\"']|$)",
-    r":\(\)\s*\{",  # fork bomb
-    r"(?<![\w.-])(?:npm|pnpm|yarn|bun|uv|poetry|cargo|hatch|flit)\b[^;&|\n]*\spublish\b",
-    r"(?<![\w.-])(?:twine\s+upload|gem\s+push|docker\s+push|gh\s+release\s+create)\b",
-    r"(?<![\w.-])(?:vercel|netlify|wrangler|fly|flyctl|firebase|serverless|sls|cdk|eb)\b[^;&|\n]*\s(?:deploy|publish|destroy|--prod)\b",
-    r"(?<![\w.-])(?:kubectl|helm|terraform|tofu|pulumi)\b[^;&|\n]*\b(?:apply|delete|destroy|install|upgrade|uninstall|up)\b",
-]
-
-
 class ConfigError(Exception):
     """A setting is missing or wrong; the message says which one."""
 
@@ -72,13 +46,6 @@ class McpServer:
     url: str | None = None
     headers: dict[str, str] = field(default_factory=dict)
     agents: list[str] | None = None
-
-
-@dataclass
-class ApprovalsConfig:
-    enabled: bool = True
-    patterns: list[str] = field(default_factory=lambda: list(DEFAULT_APPROVAL_PATTERNS))
-    extra_patterns: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -118,7 +85,6 @@ class Config:
     footer: bool = True
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     mcp_servers: dict[str, McpServer] = field(default_factory=dict)
-    approvals: ApprovalsConfig = field(default_factory=ApprovalsConfig)
     webhook: WebhookConfig = field(default_factory=WebhookConfig)
     memory_review: MemoryReviewConfig = field(default_factory=MemoryReviewConfig)
     updates: UpdatesConfig = field(default_factory=UpdatesConfig)
@@ -149,10 +115,6 @@ class Config:
     @property
     def enabled_backends(self) -> list[str]:
         return [name for name in BACKENDS if self.backends[name].enabled]
-
-    @property
-    def approval_patterns(self) -> list[str]:
-        return [*self.approvals.patterns, *self.approvals.extra_patterns]
 
 
 def load(paths: Paths) -> Config:
@@ -256,11 +218,6 @@ def _validate(config: Config) -> None:
         raise ConfigError("turn_timeout_minutes: must be at least 1")
     for name, server in config.mcp_servers.items():
         _check_mcp_server(name, server)
-    for pattern in config.approval_patterns:
-        try:
-            re.compile(pattern)
-        except re.error as error:
-            raise ConfigError(f"approvals: invalid pattern {pattern!r}: {error}") from error
     for name, route in config.webhook.routes.items():
         _check_backend(route.backend, f"webhook.routes.{name}.backend")
     if config.webhook.enabled and len(config.webhook_secret) < 16:

@@ -86,7 +86,6 @@ class State:
         self.update_offset: int = data.get("update_offset", 0)
         self.last_review: float = data.get("last_review", 0.0)
         self.usage: dict[str, Any] = data.get("usage", {})  # per agent, as its CLI last reported it
-        self.hooks_seen: dict[str, float] = data.get("hooks_seen", {})  # per agent, last approval request
         self.init_suggested: bool = data.get("init_suggested", False)
         self.restart_notice: str = data.get("restart_notice", "")  # sent once, at the next start
 

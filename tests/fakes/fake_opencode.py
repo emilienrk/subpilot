@@ -1,7 +1,6 @@
 """Stand-in for opencode v2: the events of `opencode run --format json`, as recorded from 2.5.1."""
 
 import json
-import re
 import sys
 import uuid
 from pathlib import Path
@@ -58,12 +57,9 @@ def main() -> None:
     finish("tool-calls")
     if current == "steer" and "while you were working" not in prompt:
         pause_for(20)
-    plugin = Path(".opencode/plugins/subpilot/index.ts").read_text()
-    command = json.loads(re.search(r"^const command: string\[\] = (.*)$", plugin, re.M)[1])
     server = json.loads(Path(".opencode/opencode.json").read_text())["mcp"]["servers"]["subpilot"]["command"]
     event("step_start", part={"type": "step-start"})
-    text = answer(prompt, " ".join(command), lambda line: {"tool_name": "shell", "tool_input": {"command": line}},
-                  {"command": server[0], "args": server[1:]})
+    text = answer(prompt, {"command": server[0], "args": server[1:]})
     event("text", part={"type": "text", "text": text})
     finish("stop")
     if current == "background":
