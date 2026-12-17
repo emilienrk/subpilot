@@ -158,11 +158,6 @@ class Telegram:
                 raise
             await self.call("sendDocument", files={"document": path}, **target)
 
-    async def react(self, message_id: int | None, emoji: str | None) -> None:
-        if message_id is not None:
-            reaction = [{"type": "emoji", "emoji": emoji}] if emoji else []
-            await self._quietly("setMessageReaction", chat_id=self._chat_id, message_id=message_id, reaction=reaction)
-
     async def typing(self, topic: int) -> None:
         await self._quietly("sendChatAction", action="typing", chat_id=self._chat_id, message_thread_id=topic or None)
 

@@ -1,4 +1,4 @@
-"""Sends an agent's answer: text, files named by MEDIA: lines, footer, and voice."""
+"""Sends an agent's answer: text, files named by MEDIA: lines, and voice."""
 
 import asyncio
 import logging
@@ -40,8 +40,8 @@ class Delivery:
     def pending(self, identifier: str) -> bool:
         return any(answer.id == identifier for answer in self._state.outbox)
 
-    def answer(self, topic: int, text: str, footer: str = "", reply_to: int | None = None,
-               spoken: bool = False, hint: str = "") -> str:
+    def answer(self, topic: int, text: str, reply_to: int | None = None, spoken: bool = False,
+               hint: str = "") -> str:
         body, files = split_media(text)
         shown = body
         if len(body) > _LONG_ANSWER:
@@ -51,8 +51,6 @@ class Delivery:
             shown = f"{body[:_PREVIEW]}\n\n[…the whole answer is in the attached file]"
         if not shown and not files:
             shown = "(empty answer)"
-        if footer and self._config.footer:
-            shown = f"{shown}\n\n— {footer}".strip()
         answer = Answer(topic, markdown.split(shown), [str(p) for p in files], reply_to, body if spoken else "",
                         hint=hint)
         self._state.outbox.append(answer)

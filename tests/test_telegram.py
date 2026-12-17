@@ -211,7 +211,7 @@ async def test_answer_with_files(bot: Harness) -> None:
 async def test_long_answers_are_split_and_very_long_ones_attached(bot: Harness) -> None:
     await bot.start()
     bot.telegram.say("SAY " + "\\n".join(["word " * 20] * 60))
-    await bot.shows("— ✳️")
+    await bot.until(lambda: len(bot.telegram.sent("sendMessage")) == 2)
     sent = bot.telegram.sent("sendMessage")
     assert len(sent) == 2 and all(len(message["text"]) <= 4096 for message in sent)
     bot.telegram.say("SAY " + "x" * 20_000)
@@ -361,7 +361,7 @@ async def test_the_token_never_shows_in_errors(bot: Harness, caplog: pytest.LogC
         raise ValueError(f"https://api.telegram.org/bot{TOKEN}/{method}")
 
     bot.telegram._act = refuse  # type: ignore[method-assign]
-    await bot.daemon.telegram.react(1, "👀")
+    await bot.daemon.telegram.typing(0)
     with pytest.raises(Exception) as raised:
         await bot.daemon.telegram.send(0, "hello")
     assert TOKEN not in str(raised.value) and TOKEN not in caplog.text

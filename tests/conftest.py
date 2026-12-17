@@ -84,6 +84,11 @@ class Harness:
             return next((shown for shown in self.telegram.texts(topic) if text in shown), None)
         return str(await self.until(find, timeout))
 
+    async def answers(self, text: str, topic: int | None = None) -> None:
+        """Wait until a whole message ends with this text, the questions and cards excepted."""
+        await self.until(lambda: any(shown.endswith(text) and not shown.startswith(("❓", "⏰"))
+                                     for shown in self.telegram.texts(topic)))
+
     async def idle(self) -> None:
         await self.until(lambda: not self.daemon.engine.busy and self.daemon.engine._worker.done())  # type: ignore[union-attr]
 

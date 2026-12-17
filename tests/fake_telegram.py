@@ -73,10 +73,6 @@ class FakeTelegram(httpx.AsyncBaseTransport):
     def sent(self, method: str) -> list[dict[str, Any]]:
         return [params for name, params in self.calls if name == method]
 
-    def reactions(self, message_id: int) -> list[str | None]:
-        return [call["reaction"][0]["emoji"] if call["reaction"] else None
-                for call in self.sent("setMessageReaction") if call["message_id"] == message_id]
-
     # ── the server's side ──
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:

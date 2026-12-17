@@ -16,7 +16,7 @@ from . import prompts, voice
 from .backends import Backend
 from .buttons import Button, Buttons, Card
 from .config import Config
-from .delivery import Delivery, duration
+from .delivery import Delivery
 from .history import Exchange, History, missed_by
 from .live_view import live_view, typing
 from .process import agent_environment
@@ -28,7 +28,6 @@ from .workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
-WORKING, QUEUED = "👀", "✍"
 _ERROR_CHARS = 800
 NOTICE_RETRY_S = 30.0
 _HINTS = {
@@ -103,7 +102,6 @@ class Engine:
         self._save_pending()
         if self._start_worker():
             return
-        await self._react(messages, QUEUED)
         if self.current is not None:
             self._offer_waiting(self.current)
 
@@ -157,7 +155,6 @@ class Engine:
                     self._start_worker()
                     return
                 self._joined_texts.append(text)
-                await self._react(messages, WORKING)
 
     async def _join_after_pause(self, turn: Turn) -> str:
         messages = self._take_waiting(turn)
@@ -165,7 +162,6 @@ class Engine:
             return ""
         text = await self._compose(messages, turn.backend)
         self._joined_texts.append(text)
-        await self._react(messages, WORKING)
         return text
 
     async def _drain(self) -> None:
@@ -177,7 +173,8 @@ class Engine:
                 batch.append(self.queue.pop(0))
             self._taken, self._joined_texts, self._stop_requested = batch, [], False
             try:
-                await self._chat_turn(first.topic)
+                async with typing(self._telegram, first.topic):
+                    await self._chat_turn(first.topic)
             except Exception as error:
                 logger.exception("turn failed")
                 await self._offer_retry(first.topic, f"❌ {type(error).__name__}: {error}", self._taken)
@@ -186,17 +183,12 @@ class Engine:
                 # Not on a shutdown: the next start tells the user about the pending messages.
                 task = asyncio.current_task()
                 if task is None or not task.cancelling():
-                    taken, self._taken = self._taken, []
+                    self._taken = []
                     self._save_pending()
-                    await self._react(taken, None)
 
     def _save_pending(self) -> None:
         self._state.pending = [*self._taken, *self.queue]
         self._state.save()
-
-    async def _react(self, messages: list[Message], emoji: str | None) -> None:
-        for message in messages:
-            await self._telegram.react(message.message_id, emoji)
 
     async def stop(self) -> str:
         """Stop the chat's turns and empty the queue; with nothing there, stop the running tasks."""
@@ -204,7 +196,6 @@ class Engine:
         preparing = bool(self._taken) and self.current is None
         self._stop_requested = True
         self._save_pending()
-        await self._react(dropped, None)
         chat = [turn for turn in self.turns.values() if turn.in_chat]
         stopped = chat or ([] if dropped or preparing else list(self.turns.values()))
         await asyncio.gather(*(turn.stop() for turn in stopped))
@@ -225,7 +216,6 @@ class Engine:
         conversation = self._state.topic(topic).conversation(self._taken[0].conversation_id)
         backend = self.backends[self._state.active_backend]
         messages = self._taken
-        await self._react(messages, WORKING)
         text = await self._compose(messages, backend)
         conversation.last_messages = messages  # the same list: messages that join are retried too
         self._save_pending()
@@ -256,7 +246,7 @@ class Engine:
         turn.stopped = self._stop_requested
         self.current = turn
         last_id = messages[-1].message_id
-        async with typing(self._telegram, topic), live_view(self._telegram, turn, self._state.verbose, last_id):
+        async with live_view(self._telegram, turn, self._state.verbose, last_id):
             await self._execute(turn)
         self.current = None
         if turn.ok and backend.name in conversation.sessions:
@@ -329,21 +319,16 @@ class Engine:
             self._history.append(Exchange(time.time(), kind, turn.topic, turn.backend.name, user, answer,
                                           turn.conversation_id, typed or {}))
 
-    def footer(self, turn: Turn, label: str = "") -> str:
-        return " · ".join(part for part in (f"{turn.backend.mark} {turn.backend.label}", label,
-                                            duration(turn.seconds)) if part)
-
-    async def _report(self, turn: Turn, messages: list[Message], label: str = "", spoken: bool = False) -> None:
+    async def _report(self, turn: Turn, messages: list[Message], spoken: bool = False) -> None:
         reply_to = messages[-1].message_id if messages else None
         if turn.ok:
             text = f"{turn.notice}\n\n{turn.text}" if turn.notice else turn.text
             if messages is self._taken:
                 self._state.pending = list(self.queue)
             hint = self._init_hint() if messages is self._taken else ""
-            self._delivery.answer(turn.topic, text, self.footer(turn, label), reply_to, spoken, hint)
+            self._delivery.answer(turn.topic, text, reply_to, spoken, hint)
             if messages is self._taken:
                 self._taken = []
-                await self._react(messages, None)
         elif turn.stopped:
             logger.info("turn stopped by the user")  # /stop already answered
         elif turn.failure is Failure.QUOTA:
@@ -367,7 +352,6 @@ class Engine:
         if messages is self._taken:
             self._taken = []
         self._save_pending()
-        await self._react(messages, None)
         self.spawn(self._send_notice(topic, notice))
 
     async def _send_notice(self, topic: int, notice: Notice) -> None:
@@ -423,7 +407,6 @@ class Engine:
             topic = lost[0].topic
             identifier = lost[0].conversation_id
             messages = [message for message in lost if message.conversation_id == identifier]
-            await self._react(messages, None)
             quoted = " ".join((messages[0].text or "your message").split())[:120]
             try:
                 await self._retry_card(topic, f"⚠️ subpilot restarted: the answer to “{quoted}” is lost.", messages)
@@ -453,12 +436,11 @@ class Engine:
                           session.id if session else None, fork=session is not None)
         turn.in_chat = True
         turn.conversation_id = conversation.id
-        await self._telegram.react(message.message_id, WORKING)
-        await asyncio.to_thread(self._workspace.prepare)
-        await self._execute(turn)
+        async with typing(self._telegram, message.topic):
+            await asyncio.to_thread(self._workspace.prepare)
+            await self._execute(turn)
         self._record(turn, "btw", question)
-        await self._report(turn, [message], label="btw")
-        await self._telegram.react(message.message_id, None)
+        await self._report(turn, [message])
 
     async def background(self, prompt: str, kind: str, recorded: str, backend: str | None = None,
                          topic: int = 0, on_start: Callable[[str], None] | None = None) -> BackgroundAnswer:

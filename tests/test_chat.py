@@ -19,11 +19,11 @@ async def start_with(bot: Harness, agent: str, **settings: object) -> None:
 @AGENTS
 async def test_answers_then_resumes_the_same_session(bot: Harness, agent: str) -> None:
     await start_with(bot, agent)
-    sent = bot.telegram.say("hello")
-    shown = await bot.shows("ECHO hello")
-    assert "— " in shown and shown.rstrip().endswith("s")
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
     await bot.idle()
-    assert bot.telegram.reactions(sent) == ["👀", None]
+    assert bot.telegram.texts() == ["ECHO hello"] and bot.telegram.sent("sendChatAction")
+    assert not bot.telegram.sent("setMessageReaction")
     bot.telegram.say("again")
     await bot.shows("ECHO again")
     first, second = bot.calls()
@@ -161,11 +161,10 @@ async def test_message_during_a_turn_is_given_to_claude_live(bot: Harness) -> No
     await bot.start()
     bot.telegram.say("first")
     await bot.until(bot.calls)
-    second = bot.telegram.say("second")
+    bot.telegram.say("second")
     await bot.shows("ECHO first ALSO second")
     await bot.idle()
     assert len(bot.calls()) == 1
-    assert bot.telegram.reactions(second) == ["✍", "👀", None]
 
 
 @pytest.mark.parametrize("agent", ["agy", "opencode", "codex"])
@@ -383,7 +382,7 @@ async def test_btw_answers_during_the_turn(bot: Harness, agent: str, forks: bool
     await bot.until(lambda: len(bot.calls()) == 2)
     bot.mode(agent, "ok")
     bot.telegram.say("/btw which cat?")
-    assert "btw" in await bot.shows("ECHO which cat?")
+    await bot.answers("ECHO which cat?")
     side = next(call for call in bot.calls() if "which cat?" in call["prompt"])
     assert bool(side.get("fork")) is forks and bool(side["session"]) is forks
     assert ("Pixel" in side["prompt"]) is not forks

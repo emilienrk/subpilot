@@ -74,7 +74,7 @@ async def test_login_code_precedes_open_agent_question(bot: Harness) -> None:
     bot.telegram.say("good#code")
     await bot.shows("✅ signed in")
     bot.telegram.say("blue")
-    await bot.shows("blue\n")
+    await bot.answers("blue")
     await bot.idle()
     assert len(bot.calls()) == 1
     assert "good#code" not in bot.paths.history.read_text()

@@ -83,7 +83,6 @@ class Config:
     projects_dir: str = "~/projects"
     turn_timeout_minutes: int = 60
     verbose: bool = False
-    footer: bool = True
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     mcp_servers: dict[str, McpServer] = field(default_factory=dict)
     webhook: WebhookConfig = field(default_factory=WebhookConfig)

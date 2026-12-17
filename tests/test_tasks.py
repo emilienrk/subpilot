@@ -26,7 +26,7 @@ async def test_task_runs_in_a_fresh_conversation(bot: Harness) -> None:
     await bot.shows("ECHO hello")
     await bot.idle()
     bot.daemon.scheduler.start(add(bot, "SAY the news", topic=4))
-    assert "⏰ Job" in await bot.shows("the news", topic=4)
+    await bot.answers("the news", topic=4)
     call = bot.calls()[-1]
     assert call["session"] is None and 'existing scheduled task "Job"' in call["prompt"]
     assert len(bot.daemon.state.topic(0).current.sessions) == 1
@@ -201,7 +201,7 @@ async def test_tasks_command(bot: Harness) -> None:
     bot.telegram.press("Resume")
     await bot.until(lambda: task.next_run is not None and "Run now" in bot.telegram.labels())
     bot.telegram.press("Run now")
-    await bot.shows("the news\n")
+    await bot.answers("the news")
     bot.telegram.say("/tasks")
     await bot.until(lambda: "⏰ Job" in bot.telegram.labels())
     bot.telegram.press("⏰ Job")

@@ -14,7 +14,6 @@ timezone: null                 # the machine's, or Europe/Paris
 projects_dir: ~/projects
 turn_timeout_minutes: 60
 verbose: false                 # show the agent's work live
-footer: true
 voice:
   replies: off                 # off, mirror (answer voice with voice) or always; needs the tts extra
   name: en-US-AriaNeural       # an Edge TTS voice

@@ -80,14 +80,13 @@ class TaskRuns:
         task.last_result = "succeeded" if turn.ok else "stopped" if turn.stopped else "failed"
         if turn.ok and turn.text.strip() == SILENT:
             return
-        footer = self._engine.footer(turn, f"⏰ {task.name}")
         if turn.ok:
             text = f"{answer.notice}\n\n{turn.text}" if answer.notice else turn.text
         elif turn.stopped:
-            text = "🛑 Stopped."
+            text = f"🛑 Task “{task.name}” stopped."
         else:
-            text = f"{answer.notice}\n{self._engine.failure_text(turn)}".strip()
-        task.delivery = self._delivery.answer(task.topic, text, footer)
+            text = f"Task “{task.name}”\n{answer.notice}\n{self._engine.failure_text(turn)}"
+        task.delivery = self._delivery.answer(task.topic, text)
 
     # ── cards ──
 

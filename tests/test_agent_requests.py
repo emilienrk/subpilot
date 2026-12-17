@@ -46,12 +46,12 @@ async def test_ask_user(bot: Harness, agent: str) -> None:
     bot.telegram.say('TOOL ask_user {"question": "Which colour?", "options": ["Red", "Blue"]}', topic=3)
     await bot.shows("❓ Which colour?", topic=3)
     bot.telegram.press("Blue")
-    assert (await bot.shows("Blue\n", topic=3)).startswith(("Blue", "Looking."))
+    await bot.answers("Blue", topic=3)
     await bot.idle()
     bot.telegram.say('TOOL ask_user {"question": "Which size?"}', topic=3)
     await bot.shows("❓ Which size?")
     bot.telegram.say("the big one", topic=3)
-    await bot.shows("the big one\n", topic=3)
+    await bot.answers("the big one", topic=3)
     await bot.idle()
     assert len(bot.calls()) == 2  # the answer did not open a turn
 
@@ -113,7 +113,7 @@ async def test_telegram_send(bot: Harness) -> None:
     await bot.shows("Half done")
     assert bot.telegram.sent("sendDocument")
     bot.telegram.say('TOOL telegram_send {"file": "/no/file"}')
-    await bot.shows("/no/file does not exist\n")
+    await bot.answers("/no/file does not exist")
 
 
 @AGENTS

@@ -9,6 +9,7 @@ from . import doctor, prompts
 from .backends import Backend
 from .buttons import Button, Buttons, Card
 from .config import EFFORTS, Config
+from .delivery import duration
 from .engine import Engine
 from .login import Login
 from .paths import Paths
@@ -265,7 +266,7 @@ class Commands:
         lines = [
             f"{backend.mark} **{backend.label}** · {model} · effort {self._state.effort or 'default'}",
             f"Conversation: {conversation.title or 'new'}" + (f" (`{session.id}`)" if session else ""),
-            f"Working: {engine.footer(turn)}, {len(turn.actions)} actions" if turn else "Idle",
+            f"Working: {duration(turn.seconds)}, {len(turn.actions)} actions" if turn else "Idle",
             f"Queue: {len(engine.queue)} · tasks: {len(tasks)}, {sum(task.next_run is None for task in tasks)} paused",
         ]
         if usage := await backend.usage(self._state.usage.get(backend.name)):
