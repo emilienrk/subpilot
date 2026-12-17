@@ -1,0 +1,68 @@
+"""Stand-in for opencode v2: the events of `opencode run --format json`, as recorded from 2.5.1."""
+
+import json
+import re
+import sys
+import uuid
+from pathlib import Path
+
+from common import answer, emit, log, mode, option, pause_for
+
+
+def main() -> None:
+    arguments = sys.argv[1:]
+    if arguments == ["--version"]:
+        print("2.6.0")
+        return
+    if arguments[0] == "models":
+        print("test/one\ntest/two")
+        return
+    if arguments == ["upgrade"]:
+        return
+    prompt, given, fork = sys.stdin.read(), option("--session"), "--fork" in arguments
+    log("opencode", prompt, given, fork=fork)
+    session = given if given and not fork else f"ses_{uuid.uuid4().hex[:26]}"
+
+    def event(kind: str, **more: object) -> None:
+        emit({"type": kind, "timestamp": 1, "sessionID": session, **more})
+
+    def finish(reason: str) -> None:
+        event("step_finish", part={"type": "step-finish", "reason": reason, "cost": 0,
+                                   "tokens": {"input": 10, "output": 5, "reasoning": 0, "cache": {"read": 0, "write": 0}}})
+
+    current = mode("opencode")
+    if current == "lost" and given:
+        session = ""
+        event("error", error={"type": "unknown", "message": "Session not found"})
+        sys.exit(1)
+    if current == "quota":
+        event("step_start", part={"type": "step-start"})
+        event("error", error={"type": "provider.quota", "message": "You exceeded your current quota", "status": 429})
+        sys.exit(1)
+    model = option("--model") or ""
+    if current == "no-variant" and "#" in model:
+        name, _, variant = model.partition("#")
+        event("error", error={"type": "provider.no-route", "message": f"Variant unavailable for {name}: {variant}"})
+        sys.exit(1)
+    event("step_start", part={"type": "step-start"})
+    event("text", part={"type": "text", "text": "Looking."})
+    pause_for({"slow": 60, "steer": 1.5}.get(current, 0.05))
+    event("tool_use", part={"type": "tool", "id": "call_1", "tool": "shell", "state": {
+        "status": "completed", "input": {"command": "ls projects"}, "output": "x"}})
+    finish("tool-calls")
+    if current == "steer" and "while you were working" not in prompt:
+        pause_for(20)
+    plugin = Path(".opencode/plugins/subpilot/index.ts").read_text()
+    command = json.loads(re.search(r"^const command: string\[\] = (.*)$", plugin, re.M)[1])
+    server = json.loads(Path(".opencode/opencode.json").read_text())["mcp"]["servers"]["subpilot"]["command"]
+    event("step_start", part={"type": "step-start"})
+    text = answer(prompt, " ".join(command), lambda line: {"tool_name": "shell", "tool_input": {"command": line}},
+                  {"command": server[0], "args": server[1:]})
+    event("text", part={"type": "text", "text": text})
+    finish("stop")
+    if current == "background":
+        event("background_wait", jobs=[{"id": "j1", "kind": "shell", "title": "server"}])
+        pause_for(60)
+
+
+main()

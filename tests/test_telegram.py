@@ -1,0 +1,276 @@
+"""Messages in and out: files, albums, quotes, long answers, buttons, voice, commands."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from subpilot import buttons, voice
+
+from .conftest import Harness
+from .fake_telegram import TOKEN
+
+
+async def test_files_and_albums(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say(caption="look", document=bot.telegram.file(b"data", "../../evil name.txt"))
+    await bot.shows("ECHO - ")
+    prompt = bot.calls()[0]["prompt"]
+    path = Path(prompt.splitlines()[-1].removeprefix("- "))
+    assert "look" in prompt and path.parent == bot.paths.inbox and path.read_bytes() == b"data"
+    await bot.idle()
+    for number in range(3):
+        bot.telegram.say(media_group_id="g", photo=[bot.telegram.file(b"small"), bot.telegram.file(f"big{number}".encode())],
+                         **({"caption": "three photos"} if number == 0 else {}))
+    await bot.until(lambda: len(bot.calls()) == 2)
+    prompt = bot.calls()[1]["prompt"]
+    files = [Path(line[2:]).read_text() for line in prompt.splitlines() if line.startswith("- ")]
+    assert "three photos" in prompt and files == ["big0", "big1", "big2"]
+
+
+async def test_reply_quotes_the_message(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("why?", reply_to_message={"text": "The server is down"})
+    await bot.shows("ECHO why?")
+    assert '[Replying to: "The server is down"]\nwhy?' in bot.calls()[0]["prompt"]
+
+
+async def test_unreadable_message(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say(poll={"question": "?"})
+    await bot.shows("I cannot read this kind of message")
+    assert bot.calls() == []
+
+
+@pytest.mark.parametrize(("agent", "transcript", "expected"), [
+    ("agy", "unused", "listen to the attached audio"), ("claude", "buy milk", "buy milk"),
+    ("claude", "", "not transcribed")])
+async def test_voice_notes(bot: Harness, monkeypatch: pytest.MonkeyPatch, agent: str, transcript: str,
+                           expected: str) -> None:
+    async def transcribe(path: Path, model: str) -> str:
+        return transcript
+
+    async def speak(text: str, name: str, directory: Path) -> Path:
+        path = directory / "voice.mp3"
+        path.write_bytes(b"mp3")
+        return path
+
+    monkeypatch.setattr(voice, "transcribe", transcribe)
+    monkeypatch.setattr(voice, "speak", speak)
+    bot.configure(default_backend=agent, voice={"replies": "mirror"})
+    await bot.start()
+    bot.telegram.say(voice=bot.telegram.file(b"ogg"))
+    await bot.until(lambda: bot.telegram.sent("sendVoice"))
+    prompt = bot.calls()[0]["prompt"]
+    assert expected in prompt and (".ogg" in prompt) is (expected != "buy milk")
+    bot.telegram.say("typed")
+    await bot.shows("ECHO typed")
+    await bot.idle()
+    assert len(bot.telegram.sent("sendVoice")) == 1
+
+
+async def test_answer_with_files(bot: Harness) -> None:
+    await bot.start()
+    bot.paths.out.mkdir(exist_ok=True)
+    for name in ("chart.png", "report.pdf"):
+        (bot.paths.out / name).write_bytes(b"x")
+    bot.telegram.say(f"SAY Here:\\nMEDIA:{bot.paths.out}/chart.png\\nMEDIA:{bot.paths.out}/report.pdf\\nMEDIA:/no/file.txt")
+    await bot.shows("/no/file.txt does not exist")
+    assert "MEDIA" not in await bot.shows("Here:")
+    assert bot.telegram.sent("sendPhoto")[0]["photo"] == ("chart.png", b"x")
+    assert bot.telegram.sent("sendDocument")[0]["document"] == ("report.pdf", b"x")
+
+
+async def test_long_answers_are_split_and_very_long_ones_attached(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("SAY " + "\\n".join(["word " * 20] * 60))
+    await bot.shows("— ✳️")
+    sent = bot.telegram.sent("sendMessage")
+    assert len(sent) == 2 and all(len(message["text"]) <= 4096 for message in sent)
+    bot.telegram.say("SAY " + "x" * 20_000)
+    await bot.shows("the whole answer is in the attached file")
+    await bot.until(lambda: bot.telegram.sent("sendDocument"))
+    assert len(bot.telegram.sent("sendDocument")[0]["document"][1]) == 20_000
+
+
+async def test_refused_html_falls_back_to_plain_text(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.refuse_html = True
+    bot.telegram.say("SAY **bold**")
+    await bot.shows("**bold**")
+
+
+async def test_buttons_expire(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    await bot.start()
+    monkeypatch.setattr(buttons, "LIFETIME_S", 0.3)
+    bot.telegram.say("/backend")
+    await bot.shows("Agent: Claude")
+    assert bot.telegram.labels()
+    await bot.until(lambda: not bot.telegram.labels())
+    assert bot.daemon.state.keyboards == []
+
+
+async def test_buttons_of_a_previous_run_are_removed(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("/backend")
+    await bot.until(bot.telegram.labels)
+    await bot.stop()
+    await bot.start()
+    await bot.until(lambda: not bot.telegram.labels())
+
+
+async def test_callback_data_is_short(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("/effort")
+    await bot.until(bot.telegram.labels)
+    data = [button["callback_data"] for message in bot.telegram.messages for button in bot.telegram.buttons(message)]
+    assert all(len(item.encode()) <= 64 for item in data)
+
+
+def skill(bot: Harness, name: str) -> None:
+    directory = bot.paths.skills / name
+    directory.mkdir(parents=True)
+    (directory / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Does {name}\n---\nSteps.\n")
+
+
+async def test_menu_follows_the_agent_and_the_skills(bot: Harness) -> None:
+    skill(bot, "Morning-News")
+    bot.configure(presets={"translate": {"prompt": "Translate what follows"}})
+    await bot.start()
+
+    def menu() -> dict[str, str]:
+        return {entry["command"]: entry["description"] for entry in bot.telegram.sent("setMyCommands")[-1]["commands"]}
+
+    assert {"backend", "translate", "code_review", "morning_news"} <= menu().keys()
+    assert menu()["morning_news"] == "Does Morning-News"
+    bot.telegram.say("/backend agy")
+    await bot.until(lambda: "boost" in menu())
+    assert "code_review" not in menu()
+
+
+async def test_forwarded_commands_and_skills(bot: Harness) -> None:
+    skill(bot, "morning-news")
+    await bot.start()
+    bot.telegram.say("hi")
+    await bot.shows("ECHO hi")
+    await bot.idle()
+    bot.telegram.say("/code_review the last commit")
+    await bot.shows("ECHO /code-review the last commit")
+    assert bot.calls()[-1]["prompt"] == "/code-review the last commit"
+    await bot.idle()
+    bot.telegram.say("/morning_news today")
+    await bot.shows("ECHO /morning-news today")
+    await bot.idle()
+    bot.telegram.say("/backend codex")
+    bot.telegram.say("/goal ship it")
+    await bot.shows("ECHO Work on this goal")
+    await bot.idle()
+    bot.telegram.say("/morning_news today")
+    await bot.shows("ECHO Use the skill morning-news. today")
+
+
+@pytest.mark.parametrize("command", ["/config", "/permissions", "/memory", "/login", "/schedule"])
+async def test_settings_of_the_agents_are_refused(bot: Harness, command: str) -> None:
+    await bot.start()
+    bot.telegram.say(command)
+    await bot.shows(f"{command} is not available")
+    assert bot.calls() == []
+
+
+async def test_information_commands(bot: Harness) -> None:
+    skill(bot, "morning-news")
+    bot.configure(mcp_servers={"mail": {"url": "https://mail.example/mcp", "agents": ["agy"]}})
+    await bot.start()
+    bot.telegram.say("hi")
+    await bot.shows("ECHO hi")
+    await bot.idle()
+    bot.telegram.say("/status")
+    assert "5 h 58% left" in await bot.shows("Queue: 0")
+    bot.telegram.say("/skills")
+    await bot.shows("/morning_news Does morning-news")
+    bot.telegram.say("/mcp")
+    await bot.shows("mail: agy")
+    bot.telegram.say("/help")
+    await bot.shows("/compact")
+    bot.telegram.say("/doctor")
+    report = await bot.shows("the daemon is running")
+    assert "Claude 2.1.351, logged in" in report and "blocking NOT confirmed" in report and "trustedWorkspaces" in report
+    bot.telegram.say("/backend agy")
+    bot.telegram.say("/status")
+    await bot.shows("Gemini: weekly 73% left")
+
+
+async def test_model_and_retry(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("/model nonsense")
+    await bot.shows("Claude has no model nonsense")
+    bot.telegram.say("/model claude-opus-5-5")
+    await bot.shows("Claude's model: claude-opus-5-5")
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+    await bot.idle()
+    bot.telegram.say("/retry")
+    await bot.until(lambda: len(bot.calls()) == 2)
+    assert "claude-opus-5-5" in bot.calls()[1]["args"] and bot.calls()[1]["prompt"].endswith("hello")
+
+
+async def test_preset_opens_its_own_conversation(bot: Harness) -> None:
+    bot.configure(presets={"translate": {"prompt": "Translate to French:", "backend": "opencode", "model": "test/two"}})
+    await bot.start()
+    bot.telegram.say("hi")
+    await bot.shows("ECHO hi")
+    await bot.idle()
+    bot.telegram.say("/translate good morning")
+    await bot.shows("ECHO good morning")
+    await bot.idle()
+    call = bot.calls()[-1]
+    assert call["agent"] == "opencode" and "test/two" in call["args"] and "hi" not in call["prompt"].split()
+    bot.telegram.say("and good night")
+    await bot.shows("ECHO and good night")
+    await bot.idle()
+    assert bot.calls()[-1]["agent"] == "opencode" and "test/two" in bot.calls()[-1]["args"]
+    bot.telegram.say("/new back to normal")
+    await bot.shows("ECHO back to normal")
+    assert bot.calls()[-1]["agent"] == "claude"
+
+
+async def test_the_token_never_shows_in_errors(bot: Harness, caplog: pytest.LogCaptureFixture) -> None:
+    await bot.start()
+
+    def refuse(method: str, params: object) -> None:
+        raise ValueError(f"https://api.telegram.org/bot{TOKEN}/{method}")
+
+    bot.telegram._act = refuse  # type: ignore[method-assign]
+    await bot.daemon.telegram.react(1, "👀")
+    with pytest.raises(Exception) as raised:
+        await bot.daemon.telegram.send(0, "hello")
+    assert TOKEN not in str(raised.value) and TOKEN not in caplog.text
+
+
+async def test_old_inbox_files_are_deleted(bot: Harness) -> None:
+    import os
+
+    bot.paths.inbox.mkdir(parents=True)
+    for name, age in (("old", 31), ("new", 29)):
+        (bot.paths.inbox / name).write_text("x")
+        stamp = (bot.paths.inbox / name).stat().st_mtime - age * 86400
+        os.utime(bot.paths.inbox / name, (stamp, stamp))
+    await bot.start()
+    assert [file.name for file in bot.paths.inbox.iterdir()] == ["new"]
+
+
+async def test_state_survives_a_restart(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("/effort high")
+    bot.telegram.say("/backend codex")
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+    await bot.idle()
+    await bot.stop()
+    await bot.start()
+    bot.telegram.say("again")
+    await bot.shows("ECHO again")
+    first, second = bot.calls()
+    assert second["agent"] == "codex" and first["session"] is None and second["session"]
+    assert 'model_reasoning_effort="high"' in second["args"]
+    assert json.loads(bot.paths.state.read_text())["active_backend"] == "codex"

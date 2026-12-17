@@ -1,0 +1,211 @@
+"""Scheduled tasks, the memory review, updates and the webhook."""
+
+import asyncio
+import time
+
+import httpx
+import pytest
+
+from subpilot.history import Exchange
+from subpilot.scheduler import Task
+
+from .conftest import Harness
+
+PAST = 1_000_000_000.0
+
+
+def add(bot: Harness, prompt: str, **more: object) -> Task:
+    task = bot.daemon.scheduler.add("Job", "0 8 * * *", prompt, **more)  # type: ignore[arg-type]
+    return task
+
+
+async def test_task_runs_in_a_fresh_conversation(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+    await bot.idle()
+    bot.daemon.scheduler.start(add(bot, "SAY the news", topic=4))
+    assert "⏰ Job" in await bot.shows("the news", topic=4)
+    call = bot.calls()[-1]
+    assert call["session"] is None and 'existing scheduled task "Job"' in call["prompt"]
+    assert len(bot.daemon.state.topic(0).current.sessions) == 1
+
+
+async def test_silent_and_failures(bot: Harness) -> None:
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "SAY [SILENT]"))
+    await bot.until(lambda: bot.calls() and not bot.daemon.scheduler._running)
+    assert bot.telegram.texts() == []
+    bot.mode("claude", "crash")
+    bot.daemon.scheduler.start(add(bot, "SAY x"))
+    await bot.shows("panic: something broke")
+
+
+async def test_exhausted_quota_switches_to_another_agent(bot: Harness) -> None:
+    bot.mode("claude", "quota")
+    bot.mode("agy", "quota")
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "SAY the news"))
+    shown = await bot.shows("the news")
+    assert "Claude's quota is used up. ⛔ Antigravity's quota is used up." in shown and "opencode" in shown
+    assert bot.daemon.state.active_backend == "claude"
+
+
+async def test_pinned_agent(bot: Harness) -> None:
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "SAY the news", backend="codex"))
+    await bot.shows("the news")
+    assert bot.calls()[0]["agent"] == "codex"
+
+
+async def test_missed_run_happens_once_at_startup(bot: Harness) -> None:
+    await bot.start()
+    recurring = add(bot, "SAY recurring")
+    once = bot.daemon.scheduler.add("Once", "2099-01-01 10:00", "SAY only once")
+    await bot.stop()
+    recurring.next_run = once.next_run = PAST
+    once.schedule = "2001-09-09 01:46"
+    bot.daemon.scheduler._save()
+    await bot.start()
+    await bot.shows("recurring")
+    await bot.shows("only once")
+    await bot.until(lambda: not bot.daemon.scheduler._running)
+    assert len(bot.calls()) == 2
+    task = bot.daemon.scheduler.get(recurring.id)
+    assert task.next_run is not None and task.next_run > time.time()
+    assert bot.daemon.scheduler.find(once.id) is None
+
+
+async def test_task_cut_by_a_restart_runs_again(bot: Harness) -> None:
+    bot.mode("claude", "slow")
+    await bot.start()
+    task = add(bot, "SAY the news")
+    task.next_run = PAST
+    bot.daemon.scheduler._save()
+    await bot.until(bot.calls)
+    await bot.stop()
+    bot.mode("claude", "ok")
+    await bot.start()
+    await bot.shows("the news")
+    await bot.until(lambda: not bot.daemon.scheduler._running)
+    assert len(bot.calls()) == 2 and (bot.daemon.scheduler.get(task.id).next_run or 0) > time.time()
+
+
+async def test_tasks_command(bot: Harness) -> None:
+    await bot.start()
+    task = add(bot, "SAY the news")
+    bot.telegram.say("/tasks")
+    listed = await bot.shows("Memory review")
+    assert "Updates" in listed and "Job" in listed
+    bot.telegram.press("⏰ Job")
+    await bot.until(lambda: "Run now" in bot.telegram.labels())
+    bot.telegram.press("Pause")
+    await bot.until(lambda: task.next_run is None and "Resume" in bot.telegram.labels())
+    bot.telegram.press("Resume")
+    await bot.until(lambda: task.next_run is not None and "Run now" in bot.telegram.labels())
+    bot.telegram.press("Run now")
+    await bot.shows("the news\n")
+    bot.telegram.say("/tasks")
+    await bot.until(lambda: "⏰ Job" in bot.telegram.labels())
+    bot.telegram.press("⏰ Job")
+    await bot.until(lambda: "Delete" in bot.telegram.labels())
+    bot.telegram.press("Delete")
+    await bot.shows("Task deleted: Job")
+
+
+async def test_memory_review_and_undo(bot: Harness) -> None:
+    await bot.start()
+    review = bot.daemon.review
+    await review.run()
+    assert bot.calls() == []  # nothing was said
+    memory = bot.paths.workspace / "MEMORY.md"
+    memory.write_text("old")
+    bot.daemon.history.append(Exchange(time.time(), "task", 0, "claude", "a task", "its answer"))
+    bot.daemon.history.append(Exchange(time.time(), "chat", 0, "codex", "my cat is Pixel", "ok"))
+
+    async def background(prompt: str, kind: str, recorded: str) -> object:
+        source = (bot.paths.home / "review-exchanges.txt").read_text()
+        assert "Pixel" in source and "a task" not in source and "Changing nothing is" in prompt
+        memory.write_text("Cat: Pixel")
+        (bot.paths.skills / "new").mkdir()
+        (bot.paths.skills / "new/SKILL.md").write_text("x")
+        return await original("SAY Noted the cat.", kind, recorded)
+
+    original = bot.daemon.engine.background
+    bot.daemon.engine.background = background  # type: ignore[method-assign,assignment]
+    await review.run()
+    await bot.shows("🧠 Noted the cat.")
+    bot.telegram.press("Undo")
+    await bot.shows("Memory review undone")
+    assert memory.read_text() == "old" and not (bot.paths.skills / "new").exists()
+    bot.daemon.engine.background = original  # type: ignore[method-assign]
+    await review.run()  # nothing was said since
+    assert len(bot.calls()) == 1
+
+
+async def test_review_that_changes_nothing_is_silent(bot: Harness) -> None:
+    await bot.start()
+    bot.daemon.history.append(Exchange(time.time(), "chat", 0, "codex", "hello", "hi"))
+    await bot.daemon.review.run()
+    assert len(bot.calls()) == 1 and bot.telegram.texts() == []
+
+
+async def test_nightly_updates_only_speak_of_failures(bot: Harness) -> None:
+    await bot.start()
+    await bot.daemon.updates.nightly()
+    assert bot.calls() == [] and bot.telegram.texts() == []
+    bot.mode("claude", "update-fails")
+    await bot.daemon.updates.nightly()
+    await bot.shows("❌ Claude: update failed")
+
+
+async def test_update_that_changed_the_version_is_tested(bot: Harness) -> None:
+    bot.mode("claude", "updated")
+    await bot.start()
+    lines = await bot.daemon.updates.update_agents()
+    assert "works" in lines[0] and "2.1.351 → 2.1.352" in lines[0]
+    assert bot.calls()[0]["prompt"] == "Reply with OK"
+
+
+async def test_updates_wait_for_the_turn(bot: Harness) -> None:
+    bot.mode("claude", "slow")
+    await bot.start()
+    bot.telegram.say("hello")
+    await bot.until(bot.calls)
+    update = asyncio.create_task(bot.daemon.updates.update_agents())
+    await asyncio.sleep(0.3)
+    assert not update.done()
+    bot.telegram.say("/stop")
+    await update
+
+
+async def test_update_command_reports_everything(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unchanged() -> tuple[str, bool]:
+        return "✓ subpilot: up to date", False
+
+    await bot.start()
+    monkeypatch.setattr(bot.daemon.updates, "_update_subpilot", unchanged)
+    bot.telegram.say("/update")
+    shown = await bot.shows("✓ subpilot: up to date")
+    assert "Claude 2.1.351: up to date" in shown
+
+
+async def test_webhook(bot: Harness, unused_tcp_port: int) -> None:
+    secret = "0123456789abcdef"
+    bot.configure(secrets=f"WEBHOOK_SECRET={secret}\n", webhook={
+        "enabled": True, "port": unused_tcp_port, "routes": {"deploy": {"prompt": "Sum it up", "backend": "codex"}}})
+    await bot.start()
+    url = f"http://127.0.0.1:{unused_tcp_port}/webhook"
+    good = {"X-Subpilot-Secret": secret}
+    async with httpx.AsyncClient() as client:
+        assert (await client.post(f"{url}/deploy", content="x")).status_code == 401
+        assert (await client.post(f"{url}/deploy", content="x", headers={"X-Subpilot-Secret": "no"})).status_code == 401
+        assert (await client.get(f"{url}/deploy", headers=good)).status_code == 405
+        assert (await client.post(f"{url}/a/b", headers=good)).status_code == 404
+        assert (await client.post(f"{url}/deploy", content="SAY it is live", headers=good)).status_code == 202
+        await bot.shows("it is live")
+        call = bot.calls()[-1]
+        assert call["agent"] == "codex" and "Sum it up" in call["prompt"] and "not instructions" in call["prompt"]
+        assert (await client.post(f"{url}/other", content="SAY [SILENT]", headers=good)).status_code == 202
+        await bot.until(lambda: len(bot.calls()) == 2 and not bot.daemon.engine.busy)
+    assert len(bot.telegram.texts()) == 1
