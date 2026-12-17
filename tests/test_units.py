@@ -209,14 +209,28 @@ def test_uninstall(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: lis
     command, unit = tmp_path / ".local/bin/subpilot", tmp_path / "config/systemd/user/subpilot.service"
     for directory in (paths.workspace, paths.home / "app/bin", command.parent, unit.parent):
         directory.mkdir(parents=True)
-    for file in (paths.env, paths.home / "mine.txt", paths.home / "app/bin/subpilot", unit):
+    for file in (paths.env, paths.home / "mine.txt", paths.home / "app/bin/subpilot"):
         file.touch()
+    unit.write_text(f'Environment="SUBPILOT_HOME={paths.home}"')
     command.symlink_to(paths.home / "app/bin/subpilot")
     removed = "app" not in left
     assert uninstall.uninstall(paths) == (0 if removed else 1)
     assert {path.name for path in paths.home.iterdir()} == left
     assert command.is_symlink() is unit.exists() is not removed
     assert any("disable --now subpilot.service" in line for line in commands) is removed
+
+
+def test_uninstall_leaves_another_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    unit = tmp_path / "systemd/user/subpilot.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text(f'Environment="SUBPILOT_HOME={tmp_path}/other"')
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    paths = Paths(tmp_path / "home")
+    assert uninstall.uninstall(paths) == 1
+    paths.workspace.mkdir(parents=True)
+    assert uninstall.uninstall(paths) == 0 and unit.exists()
 
 
 def test_uninstall_refuses_while_the_daemon_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

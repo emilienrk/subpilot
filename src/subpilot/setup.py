@@ -151,8 +151,8 @@ def unit_path() -> Path:
 
 def service(paths: Paths) -> int:
     """Write the user unit and start it, now and at every boot. Returns the exit code."""
-    unit = _UNIT.format(python=_unit_value(sys.executable), home=_unit_value(str(paths.home)),
-                        path=_unit_value(os.environ.get("PATH", "")))
+    unit = _UNIT.format(python=unit_value(sys.executable), home=unit_value(str(paths.home)),
+                        path=unit_value(os.environ.get("PATH", "")))
     write_atomic(unit_path(), unit)
     print(f"✓ Wrote {unit_path()}. It holds your current PATH, so that the agents are found.")
     for command in (["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", SERVICE],
@@ -171,5 +171,5 @@ def _succeeds(command: list[str]) -> bool:
         return False
 
 
-def _unit_value(text: str) -> str:
+def unit_value(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
