@@ -41,7 +41,7 @@ class Delivery:
         return any(answer.id == identifier for answer in self._state.outbox)
 
     def answer(self, topic: int, text: str, footer: str = "", reply_to: int | None = None,
-               spoken: bool = False) -> str:
+               spoken: bool = False, hint: str = "") -> str:
         body, files = split_media(text)
         shown = body
         if len(body) > _LONG_ANSWER:
@@ -53,7 +53,8 @@ class Delivery:
             shown = "(empty answer)"
         if footer and self._config.footer:
             shown = f"{shown}\n\n— {footer}".strip()
-        answer = Answer(topic, markdown.split(shown), [str(p) for p in files], reply_to, body if spoken else "")
+        answer = Answer(topic, markdown.split(shown), [str(p) for p in files], reply_to, body if spoken else "",
+                        hint=hint)
         self._state.outbox.append(answer)
         self._state.save()
         self._ready.set()
@@ -105,6 +106,13 @@ class Delivery:
                 await self._telegram.send_file(answer.topic, Path(answer.audio), voice=True)
             except (Refused, OSError) as error:
                 self._warn(answer, f"Voice not sent: {error}")
+            answer.audio = ""
+            self._state.save()
+        if answer.hint:
+            try:
+                await self._telegram.send(answer.topic, answer.hint)
+            except Refused as error:
+                logger.warning("first-use hint refused: %s", error)
 
     def _warn(self, answer: Answer, problem: str) -> None:
         logger.warning("%s", problem)

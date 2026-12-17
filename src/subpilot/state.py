@@ -23,6 +23,7 @@ class Answer:
     reply_to: int | None
     speech: str
     audio: str = ""
+    hint: str = ""
     id: str = field(default_factory=lambda: secrets.token_hex(8))
 
 

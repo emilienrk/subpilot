@@ -268,8 +268,6 @@ class Engine:
         spoke = any(message.voices for message in messages)
         await self._report(turn, messages, spoken=self._config.voice.replies == "always"
                            or (self._config.voice.replies == "mirror" and spoke))
-        with contextlib.suppress(TelegramError):
-            await self._suggest_init(topic)
 
     def _turn(self, backend: Backend, topic: int, prompt: Callable[[], str], model: str | None,
               session: str | None = None, fork: bool = False) -> Turn:
@@ -341,7 +339,8 @@ class Engine:
             text = f"{turn.notice}\n\n{turn.text}" if turn.notice else turn.text
             if messages is self._taken:
                 self._state.pending = list(self.queue)
-            self._delivery.answer(turn.topic, text, self.footer(turn, label), reply_to, spoken)
+            hint = self._init_hint() if messages is self._taken else ""
+            self._delivery.answer(turn.topic, text, self.footer(turn, label), reply_to, spoken, hint)
             if messages is self._taken:
                 self._taken = []
                 await self._react(messages, None)
@@ -408,12 +407,12 @@ class Engine:
         self._state.active_backend = name
         self._state.save()
 
-    async def _suggest_init(self, topic: int) -> None:
+    def _init_hint(self) -> str:
         if not self._state.init_suggested:
             self._state.init_suggested = True
-            self._state.save()
             if self._workspace.memory_is_default():
-                await self._telegram.send(topic, "💡 I know nothing about you yet. /init asks you a few questions.")
+                return "💡 I know nothing about you yet. /init asks you a few questions."
+        return ""
 
     async def report_lost_messages(self) -> None:
         """After a restart during a turn."""

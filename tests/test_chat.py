@@ -459,6 +459,7 @@ async def test_init_is_suggested_once(bot: Harness) -> None:
     bot.daemon.state.init_suggested = False
     bot.telegram.say("hello")
     await bot.shows("/init asks you a few questions")
+    assert bot.telegram.texts()[0].startswith("ECHO hello")
     bot.telegram.say("/init")
     await bot.until(lambda: len(bot.calls()) == 2)
     assert "Help the user set you up" in bot.calls()[1]["prompt"]
