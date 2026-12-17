@@ -1,0 +1,126 @@
+"""Telegram updates in: the allowlist, albums grouped into one message, and files downloaded to inbox/."""
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+from .state import Message
+from .telegram import Telegram, TelegramError
+
+logger = logging.getLogger(__name__)
+
+ALBUM_WAIT_S = 1.5  # the messages of an album arrive one by one
+_QUOTE_CHARS = 1500
+_FILES = ("document", "video", "animation", "audio", "video_note", "sticker")
+
+
+class Intake:
+    def __init__(self, telegram: Telegram, user_id: int, inbox: Path, on_message: Callable[[Message], Awaitable[None]],
+                 on_press: Callable[[str], Awaitable[None]]) -> None:
+        self._telegram = telegram
+        self._user_id = user_id
+        self._inbox = inbox
+        self._on_message = on_message
+        self._on_press = on_press
+        self._albums: dict[str, list[dict[str, Any]]] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._in_order = asyncio.Lock()
+
+    async def handle(self, update: dict[str, Any]) -> None:
+        """Start handling one update. Anything that does not come from the user's private chat is ignored."""
+        if press := update.get("callback_query"):
+            if self._allowed(press.get("from"), (press.get("message") or {}).get("chat")):
+                self._spawn(self._press(press))
+            return
+        raw = update.get("message")
+        if not raw or not self._allowed(raw.get("from"), raw.get("chat")):
+            return
+        album = raw.get("media_group_id")
+        if album is None:
+            self._spawn(self._receive([raw]))
+        elif album in self._albums:
+            self._albums[album].append(raw)
+        else:
+            self._albums[album] = [raw]
+            self._spawn(self._receive_album(album))
+
+    def _allowed(self, sender: dict[str, Any] | None, chat: dict[str, Any] | None) -> bool:
+        return (sender is not None and chat is not None and sender.get("id") == self._user_id
+                and chat.get("id") == self._user_id and chat.get("type") == "private")
+
+    def _spawn(self, work: Any) -> None:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _press(self, press: dict[str, Any]) -> None:
+        await self._telegram.answer_callback(press["id"])
+        await self._on_press(str(press.get("data") or ""))
+
+    async def _receive_album(self, album: str) -> None:
+        await asyncio.sleep(ALBUM_WAIT_S)
+        await self._receive(self._albums.pop(album))
+
+    async def _receive(self, parts: list[dict[str, Any]]) -> None:
+        topic = _topic(parts[0])
+        try:
+            # /stop must not wait behind a long download.
+            if str(parts[0].get("text") or "").startswith("/stop"):
+                await self._on_message(await self._convert(parts))
+                return
+            async with self._in_order:
+                message = await self._convert(parts)
+                if message.text or message.files or message.voices:
+                    await self._on_message(message)
+                else:
+                    await self._telegram.send(topic, "⚠️ I cannot read this kind of message.", message.message_id)
+        except Exception as error:
+            logger.exception("message not handled")
+            await self._telegram.send(topic, f"❌ {error}", parts[0].get("message_id"))
+
+    async def _convert(self, parts: list[dict[str, Any]]) -> Message:
+        first = parts[0]
+        texts = [part.get("text") or part.get("caption") or _other_content(part) for part in parts]
+        message = Message(_topic(first), first.get("message_id"), "\n".join(text for text in texts if text),
+                          quoted=_quoted(first))
+        for part in parts:
+            if photo := part.get("photo"):
+                message.files.append(await self._download(photo[-1], ".jpg"))
+            elif voice := part.get("voice"):
+                message.voices.append(await self._download(voice, ".ogg"))
+            elif kind := next((kind for kind in _FILES if part.get(kind)), None):
+                message.files.append(await self._download(part[kind], ".mp4" if kind == "video_note" else ""))
+        return message
+
+    async def _download(self, file: dict[str, Any], suffix: str) -> str:
+        """Save a file under a safe, unique name. Raises TelegramError (bots cannot read files over 20 MB)."""
+        name = re.sub(r"[^\w.-]+", "_", Path(str(file.get("file_name") or "file" + suffix)).name)[-80:]
+        self._inbox.mkdir(parents=True, exist_ok=True)
+        destination = self._inbox / f"{time.strftime('%Y%m%d-%H%M%S')}-{file.get('file_unique_id', '')}-{name}"
+        try:
+            await self._telegram.download(file["file_id"], destination)
+        except TelegramError as error:
+            raise TelegramError(f"file not received: {error}") from None
+        return str(destination)
+
+
+def _topic(raw: dict[str, Any]) -> int:
+    return int(raw.get("message_thread_id") or 0) if raw.get("is_topic_message") else 0
+
+
+def _quoted(raw: dict[str, Any]) -> str:
+    original = raw.get("reply_to_message") or {}
+    text = (raw.get("quote") or {}).get("text") or original.get("text") or original.get("caption") or ""
+    return text if len(text) <= _QUOTE_CHARS else text[:_QUOTE_CHARS] + "…"
+
+
+def _other_content(raw: dict[str, Any]) -> str:
+    if location := raw.get("location"):
+        return f"Location: {location.get('latitude')}, {location.get('longitude')}"
+    if contact := raw.get("contact"):
+        return f"Contact: {contact.get('first_name', '')} {contact.get('last_name', '')} {contact.get('phone_number')}"
+    return ""
