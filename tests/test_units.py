@@ -6,13 +6,21 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from subpilot import cron, setup
+from subpilot import cli, cron, setup
 from subpilot.config import ConfigError, load, load_env, require_telegram
 from subpilot.markdown import split, to_html
 from subpilot.paths import Paths
 from subpilot.telegram import Telegram
 
 PARIS = ZoneInfo("Europe/Paris")
+
+
+@pytest.mark.parametrize("command", ["setup", "run"])
+def test_root_refused_before_startup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str) -> None:
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    with pytest.raises(SystemExit, match="normal user, not root"):
+        cli._run(command, Paths(tmp_path))
+    assert not list(tmp_path.iterdir())
 
 
 def write(tmp_path: Path, config: str, env: str = "") -> Paths:

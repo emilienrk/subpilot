@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+import os
 import sys
 
 from . import daemon, doctor, setup
@@ -30,6 +31,8 @@ def main() -> None:
 
 
 def _run(command: str, paths: Paths) -> int:
+    if command in ("setup", "run") and os.geteuid() == 0:
+        sys.exit("Run subpilot as a normal user, not root.")
     if command == "setup":
         return asyncio.run(setup.setup(paths))
     if command == "service":

@@ -7,6 +7,10 @@
 set -euo pipefail
 
 main() {
+    if (( EUID == 0 )); then
+        echo "Run subpilot as a normal user, not root." >&2
+        exit 1
+    fi
     local home="${SUBPILOT_HOME:-$HOME/.subpilot}" repository="${SUBPILOT_REPOSITORY:-https://github.com/emilienrk/subpilot}"
     local app="$home/app" bin="$HOME/.local/bin" extras=()
     export PATH="$bin:$PATH" SUBPILOT_HOME="$home"

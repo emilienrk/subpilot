@@ -18,6 +18,9 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 You need Linux with systemd, git, at least one of the CLIs, and a Telegram bot of its own from @BotFather (two programs cannot
 share one).
 
+Run subpilot as a normal user, never as root. We recommend a dedicated Linux account with access only to the files and
+services your assistant needs. Install and sign in to the CLIs under that account.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/emilienrk/subpilot/main/install.sh | bash
 ```
