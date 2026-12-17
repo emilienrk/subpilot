@@ -37,9 +37,6 @@ class Conversation:
     started: float = field(default_factory=time.time)
     title: str = ""
     sessions: dict[str, Session] = field(default_factory=dict)
-    # Set by a preset, for this conversation only.
-    backend: str | None = None
-    model: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Conversation":
@@ -102,13 +99,7 @@ class State:
     def topic(self, number: int) -> Topic:
         return self.topics.setdefault(number, Topic())
 
-    def backend_for(self, topic: int) -> str:
-        chosen = self.topic(topic).current.backend
-        return chosen if chosen in self._config.enabled_backends else self.active_backend
-
-    def model_for(self, backend: str, topic: int | None = None) -> str | None:
-        if topic is not None and self.topic(topic).current.model and self.backend_for(topic) == backend:
-            return self.topic(topic).current.model
+    def model_for(self, backend: str) -> str | None:
         return self.models.get(backend) or self._config.backends[backend].model
 
     @property

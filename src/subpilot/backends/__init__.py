@@ -8,7 +8,7 @@ from .claude import Claude
 from .codex import Codex
 from .opencode import OpenCode
 
-__all__ = ["ALL", "Agy", "Backend", "create"]
+__all__ = ["ALL", "Backend", "create"]
 
 ALL: tuple[type[Backend], ...] = (Claude, Agy, OpenCode, Codex)
 

@@ -135,13 +135,12 @@ def skill(bot: Harness, name: str) -> None:
 
 async def test_menu_follows_the_agent_and_the_skills(bot: Harness) -> None:
     skill(bot, "Morning-News")
-    bot.configure(presets={"translate": {"prompt": "Translate what follows"}})
     await bot.start()
 
     def menu() -> dict[str, str]:
         return {entry["command"]: entry["description"] for entry in bot.telegram.sent("setMyCommands")[-1]["commands"]}
 
-    assert {"backend", "translate", "code_review", "morning_news"} <= menu().keys()
+    assert {"backend", "code_review", "morning_news"} <= menu().keys()
     assert menu()["morning_news"] == "Does Morning-News"
     bot.telegram.say("/backend agy")
     await bot.until(lambda: "boost" in menu())
@@ -194,7 +193,7 @@ async def test_information_commands(bot: Harness) -> None:
     await bot.shows("/compact")
     bot.telegram.say("/doctor")
     report = await bot.shows("the daemon is running")
-    assert "Claude 2.1.351, logged in" in report and "blocking NOT confirmed" in report and "trustedWorkspaces" in report
+    assert "Claude 2.1.351, logged in" in report and "blocking NOT confirmed" in report
     bot.telegram.say("/backend agy")
     bot.telegram.say("/status")
     await bot.shows("Gemini: weekly 73% left")
@@ -212,26 +211,6 @@ async def test_model_and_retry(bot: Harness) -> None:
     bot.telegram.say("/retry")
     await bot.until(lambda: len(bot.calls()) == 2)
     assert "claude-opus-5-5" in bot.calls()[1]["args"] and bot.calls()[1]["prompt"].endswith("hello")
-
-
-async def test_preset_opens_its_own_conversation(bot: Harness) -> None:
-    bot.configure(presets={"translate": {"prompt": "Translate to French:", "backend": "opencode", "model": "test/two"}})
-    await bot.start()
-    bot.telegram.say("hi")
-    await bot.shows("ECHO hi")
-    await bot.idle()
-    bot.telegram.say("/translate good morning")
-    await bot.shows("ECHO good morning")
-    await bot.idle()
-    call = bot.calls()[-1]
-    assert call["agent"] == "opencode" and "test/two" in call["args"] and "hi" not in call["prompt"].split()
-    bot.telegram.say("and good night")
-    await bot.shows("ECHO and good night")
-    await bot.idle()
-    assert bot.calls()[-1]["agent"] == "opencode" and "test/two" in bot.calls()[-1]["args"]
-    bot.telegram.say("/new back to normal")
-    await bot.shows("ECHO back to normal")
-    assert bot.calls()[-1]["agent"] == "claude"
 
 
 async def test_the_token_never_shows_in_errors(bot: Harness, caplog: pytest.LogCaptureFixture) -> None:

@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from .backends import Agy, create
+from .backends import create
 from .config import load, load_env
 from .files import write_atomic
 from .paths import Paths
@@ -60,8 +60,6 @@ async def setup(paths: Paths) -> int:
         version = await backend.version() if backend.find_binary() else ""
         problem = await backend.login_problem() if version else "not found"
         print(" ".join(part for part in (" ", "✗" if problem else "✓", backend.label, version, problem) if part))
-        if version and isinstance(backend, Agy) and (trust := backend.trust_problem()):
-            print(f"    To do: {trust}")
     print("\nNext: `subpilot run` to try it, then `subpilot service` to keep it running." if reachable else
           "\nRun `subpilot setup` again once Telegram works.")
     return 0 if reachable else 1

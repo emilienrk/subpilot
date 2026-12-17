@@ -3,7 +3,6 @@
 import json
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 from ..config import Config
@@ -13,7 +12,6 @@ from .base import Backend, describe
 
 _MAX_ARGUMENT = 100_000  # bytes: Linux limits one argument to 128 KiB
 _MODELS_TTL_S = 3600
-SETTINGS = Path(".gemini/antigravity-cli/settings.json")  # in the home directory
 
 # Some model ids carry the effort (gemini-3.8-flash-high), and --effort conflicts with those.
 _EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
@@ -123,16 +121,6 @@ class Agy(Backend):
     async def login_problem(self) -> str:
         code, output = await self.query("models")
         return "" if code == 0 else f"not logged in, run `agy` once on the machine ({output.splitlines()[-1][:120]})"
-
-    def trust_problem(self) -> str:
-        """The user trusts the workspace in agy's own settings, which subpilot never edits."""
-        settings = Path.home() / SETTINGS
-        try:
-            trusted = json.loads(settings.read_text()).get("trustedWorkspaces", [])
-        except (OSError, ValueError, AttributeError):
-            trusted = []
-        workspace = str(self.paths.workspace)
-        return "" if workspace in trusted else f'add "{workspace}" to the "trustedWorkspaces" list of ~/{SETTINGS}'
 
     async def usage(self, reported: Any) -> str:
         code, output = await self.query("usage", "--json")

@@ -11,7 +11,7 @@ The agents already browse, code, run commands and use skills. subpilot adds what
   recent messages follow. When a quota runs out, another agent takes over.
 - **Scheduled tasks**: "every morning at 8, sum up my mail". A weekly review keeps the memory up to date, and can be undone.
 - **Approvals**: dangerous commands wait for your Allow or Deny.
-- **Webhook, presets, nightly updates** of the agents.
+- **Webhook and nightly updates** of the agents.
 
 ## Install
 
@@ -76,7 +76,6 @@ webhook:
   enabled: false
   port: 8765
   routes: {}                   # name: {prompt: what to do with the event, backend: claude}
-presets: {}                    # name: {prompt: ..., backend: ..., model: ..., description: ...}, opened by /name
 memory_review: {enabled: true, schedule: "0 20 * * 0"}
 updates: {enabled: true, schedule: "0 4 * * *"}
 env_passthrough: []            # variables the agents may see in spite of the filter below

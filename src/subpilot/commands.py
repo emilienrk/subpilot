@@ -1,4 +1,4 @@
-"""The / commands: those subpilot handles, the presets, the skills, and the ones forwarded to the active agent."""
+"""The / commands: those subpilot handles, the skills, and the ones forwarded to the active agent."""
 
 import re
 from collections.abc import Awaitable, Callable
@@ -66,11 +66,9 @@ class Commands:
         if match is None:
             return False
         name, arguments = match[1].lower().replace("-", "_"), message.text[match.end():].strip()
-        backend = self._active(message)
+        backend = self._active()
         if name in self._own:
             await self._own[name][1](message, arguments)
-        elif name in self._config.presets:
-            await self._preset(message, name, arguments)
         elif command := next((c for c in self._forwarded(backend) if _menu_name(c) == name), None):
             await self._forward(message, backend, command, arguments)
         elif skill := next((s.name for s in self._workspace.skills() if _menu_name(s.name) == name), None):
@@ -88,8 +86,6 @@ class Commands:
         """Publish the commands when they changed: another agent, a new skill."""
         backend = self._engine.backends[self._state.active_backend]
         entries = {name: text for name, (text, _) in self._own.items()}
-        for name, preset in self._config.presets.items():
-            entries.setdefault(name, preset.description or f"Preset: {' '.join(preset.prompt.split())}")
         for command in self._forwarded(backend):
             entries.setdefault(_menu_name(command), _FORWARDED_HELP[command])
         for skill in self._workspace.skills():
@@ -117,14 +113,6 @@ class Commands:
             message.text, message.as_is = f"/{skill} {arguments}".strip(), True
         else:
             message.text = prompts.USE_SKILL.format(name=skill, arguments=arguments).strip()
-        await self._engine.submit([message])
-
-    async def _preset(self, message: Message, name: str, arguments: str) -> None:
-        preset = self._config.presets[name]
-        conversation = self._state.topic(message.topic).start_conversation()
-        conversation.backend, conversation.model = preset.backend, preset.model
-        self._state.save()
-        message.text = f"{preset.prompt}\n\n{arguments}".strip()
         await self._engine.submit([message])
 
     async def _init(self, message: Message, arguments: str) -> None:
@@ -183,19 +171,18 @@ class Commands:
 
     async def _backend(self, message: Message, arguments: str) -> None:
         async def switch(name: str) -> Card:
-            self._engine.switch_backend(message.topic, name)
+            self._engine.switch_backend(name)
             await self.refresh_menu()
             backend = self._engine.backends[name]
             return Card(f"{backend.mark} {backend.label} answers from now on.")
 
         names = {name: backend.label for name, backend in self._engine.backends.items()}
-        await self._choose(message, arguments, f"Agent: {self._active(message).label}", names, switch)
+        await self._choose(message, arguments, f"Agent: {self._active().label}", names, switch)
 
     async def _model(self, message: Message, arguments: str) -> None:
-        backend = self._active(message)
+        backend = self._active()
 
         async def set_model(name: str) -> Card:
-            self._state.topic(message.topic).current.model = None
             if name == "default":
                 self._state.models.pop(backend.name, None)
             else:
@@ -203,7 +190,7 @@ class Commands:
             self._state.save()
             return Card(f"{backend.label}'s model: {self._state.model_for(backend.name) or 'its default'}")
 
-        current = self._state.model_for(backend.name, message.topic) or "its default"
+        current = self._state.model_for(backend.name) or "its default"
         if arguments and arguments != "default":
             known = await backend.knows_model(arguments)
             card = await set_model(arguments) if known else Card(f"{backend.label} has no model {arguments}.")
@@ -255,10 +242,10 @@ class Commands:
         await self._card(message, self._task_runs.list_card())
 
     async def _status(self, message: Message, arguments: str) -> None:
-        backend = self._active(message)
+        backend = self._active()
         conversation = self._state.topic(message.topic).current
         session = conversation.sessions.get(backend.name)
-        model = self._state.model_for(backend.name, message.topic) or "default model"
+        model = self._state.model_for(backend.name) or "default model"
         engine, turn = self._engine, self._engine.current
         tasks = self._task_runs.scheduler.tasks
         lines = [
@@ -293,17 +280,16 @@ class Commands:
         self._engine.spawn(self._updates.update_everything())
 
     async def _help(self, message: Message, arguments: str) -> None:
-        backend = self._active(message)
+        backend = self._active()
         lines = [f"/{name} {text}" for name, (text, _) in self._own.items()]
-        lines += ["", *(f"/{name} {preset.description or 'preset'}" for name, preset in self._config.presets.items())]
         lines += ["", f"Done by {backend.label}:",
                   *(f"/{_menu_name(command)} {_FORWARDED_HELP[command]}" for command in self._forwarded(backend))]
-        await self._say(message, re.sub(r"\n{3,}", "\n\n", "\n".join(lines)) + "\n\n/skills lists the skills.")
+        await self._say(message, "\n".join(lines) + "\n\n/skills lists the skills.")
 
     # ── helpers ──
 
-    def _active(self, message: Message) -> Backend:
-        return self._engine.backends[self._state.backend_for(message.topic)]
+    def _active(self) -> Backend:
+        return self._engine.backends[self._state.active_backend]
 
     async def _say(self, message: Message, text: str) -> None:
         await self._telegram.send(message.topic, text, message.message_id)

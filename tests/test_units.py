@@ -36,7 +36,7 @@ def test_an_empty_config_works(tmp_path: Path) -> None:
     ("voice: {replies: loud}", "voice.replies: expected one of off, mirror, always"), ("a: [", "not valid YAML"),
     ("mcp_servers: {x: {}}", "set either command or url"), ("mcp_servers: {subpilot: {url: x}}", "reserved"),
     ("mcp_servers: {x: {url: 'https://x/${KEY}'}}", "${KEY} is not set in .env"),
-    ("presets: {Bad-Name: {prompt: x}}", "presets.Bad-Name"), ("presets: {ok: {}}", "prompt"),
+    ("webhook: {routes: {x: {backend: gpt}}}", "webhook.routes.x.backend"),
     ("approvals: {patterns: ['(']}", "invalid pattern"), ("updates: {schedule: daily}", "updates.schedule"),
     ("webhook: {enabled: true}", "WEBHOOK_SECRET"), ("- a", "expected a mapping")])
 def test_config_errors(tmp_path: Path, text: str, message: str) -> None:

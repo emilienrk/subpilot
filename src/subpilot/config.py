@@ -17,7 +17,6 @@ from .paths import Paths
 
 BACKENDS = ("claude", "agy", "opencode", "codex")
 EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
-NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MCP_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 DEFAULT_APPROVAL_PATTERNS = [
@@ -88,14 +87,6 @@ class WebhookConfig:
 
 
 @dataclass
-class Preset:
-    prompt: str
-    backend: str | None = None
-    model: str | None = None
-    description: str = ""
-
-
-@dataclass
 class MemoryReviewConfig:
     enabled: bool = True
     schedule: str = "0 20 * * 0"
@@ -121,7 +112,6 @@ class Config:
     mcp_servers: dict[str, McpServer] = field(default_factory=dict)
     approvals: ApprovalsConfig = field(default_factory=ApprovalsConfig)
     webhook: WebhookConfig = field(default_factory=WebhookConfig)
-    presets: dict[str, Preset] = field(default_factory=dict)
     memory_review: MemoryReviewConfig = field(default_factory=MemoryReviewConfig)
     updates: UpdatesConfig = field(default_factory=UpdatesConfig)
     env_passthrough: list[str] = field(default_factory=list)
@@ -263,10 +253,6 @@ def _validate(config: Config) -> None:
             re.compile(pattern)
         except re.error as error:
             raise ConfigError(f"approvals: invalid pattern {pattern!r}: {error}") from error
-    for name, preset in config.presets.items():
-        if not NAME.fullmatch(name):
-            raise ConfigError(f"presets.{name}: use lowercase letters, digits and _ only, 32 at most")
-        _check_backend(preset.backend, f"presets.{name}.backend")
     for name, route in config.webhook.routes.items():
         _check_backend(route.backend, f"webhook.routes.{name}.backend")
     if config.webhook.enabled and len(config.webhook_secret) < 16:

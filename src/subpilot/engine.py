@@ -110,7 +110,7 @@ class Engine:
     def _can_join(self, message: Message, turn: Turn) -> bool:
         return (not message.as_is and not (self._taken and self._taken[0].as_is) and message.topic == turn.topic
                 and self._state.topic(message.topic).current is self._current_conversation
-                and self._state.backend_for(message.topic) == turn.backend.name)
+                and self._state.active_backend == turn.backend.name)
 
     def _take_waiting(self, turn: Turn) -> list[Message]:
         """Move the messages that can join the turn out of the queue, up to the first that cannot."""
@@ -196,7 +196,7 @@ class Engine:
 
     async def _chat_turn(self, topic: int) -> None:
         conversation = self._current_conversation = self._state.topic(topic).current
-        backend = self.backends[self._state.backend_for(topic)]
+        backend = self.backends[self._state.active_backend]
         messages = self._taken
         await self._react(messages, WORKING)
         text = await self._compose(messages, backend)
@@ -220,7 +220,7 @@ class Engine:
                 return text
             return "\n\n".join([*self._context(topic, backend.name, conversation), text, *self._joined_texts])
 
-        turn = self._turn(backend, topic, prompt, self._state.model_for(backend.name, topic),
+        turn = self._turn(backend, topic, prompt, self._state.model_for(backend.name),
                           session.id if session else None)
         turn.in_chat = True
         turn.on_session = on_session
@@ -271,7 +271,7 @@ class Engine:
     def misses_context(self, topic: int) -> bool:
         """The active agent has not seen the latest exchanges of this conversation."""
         conversation = self._state.topic(topic).current
-        backend = self._state.backend_for(topic)
+        backend = self._state.active_backend
         exchanges = self._history.conversation(topic, conversation.started)
         return bool(exchanges if backend not in conversation.sessions else missed_by(backend, exchanges))
 
@@ -342,7 +342,7 @@ class Engine:
 
         def continue_with(name: str) -> Button:
             async def switch() -> None:
-                self.switch_backend(turn.topic, name)
+                self.switch_backend(name)
                 await self.submit(again)
             return Button(f"Continue with {self.backends[name].label}", switch)
 
@@ -350,10 +350,8 @@ class Engine:
         text = f"⛔ {turn.backend.label}'s quota is used up: {turn.run.error[-_ERROR_CHARS:]}"
         await self._buttons.send(turn.topic, Card(text, others))
 
-    def switch_backend(self, topic: int, name: str) -> None:
+    def switch_backend(self, name: str) -> None:
         self._state.active_backend = name
-        conversation = self._state.topic(topic).current
-        conversation.backend = conversation.model = None
         self._state.save()
 
     async def _suggest_init(self, topic: int) -> None:
@@ -378,7 +376,7 @@ class Engine:
     async def side_question(self, message: Message) -> None:
         """/btw: answered now, in a copy of the conversation when the agent can make one."""
         conversation = self._state.topic(message.topic).current
-        backend = self.backends[self._state.backend_for(message.topic)]
+        backend = self.backends[self._state.active_backend]
         session = conversation.sessions.get(backend.name) if backend.can_fork else None
         question = await self._compose([message], backend)
 
@@ -388,7 +386,7 @@ class Engine:
             exchanges = self._history.conversation(message.topic, conversation.started)[-RECENT_EXCHANGES:]
             return prompts.SIDE_FRESH.format(exchanges=as_text(exchanges) or "(none)", question=question)
 
-        turn = self._turn(backend, message.topic, prompt, self._state.model_for(backend.name, message.topic),
+        turn = self._turn(backend, message.topic, prompt, self._state.model_for(backend.name),
                           session.id if session else None, fork=session is not None)
         turn.in_chat = True
         await self._telegram.react(message.message_id, WORKING)
@@ -399,8 +397,7 @@ class Engine:
         await self._telegram.react(message.message_id, None)
 
     async def background(self, prompt: str, kind: str, recorded: str, backend: str | None = None,
-                         model: str | None = None, topic: int = 0,
-                         replace_if_exhausted: bool = True) -> BackgroundAnswer:
+                         topic: int = 0, replace_if_exhausted: bool = True) -> BackgroundAnswer:
         """One answer in a fresh conversation, for a task or a webhook. One at a time.
 
         An agent whose quota is used up is replaced by the next enabled one."""
@@ -409,8 +406,7 @@ class Engine:
             notices = []
             for name in (first, *(other for other in self.backends if other != first)):
                 await asyncio.to_thread(self._workspace.prepare)
-                chosen_model = model if name == first and model else self._state.model_for(name)
-                turn = self._turn(self.backends[name], topic, lambda: prompt, chosen_model)
+                turn = self._turn(self.backends[name], topic, lambda: prompt, self._state.model_for(name))
                 await self._execute(turn)
                 if turn.failure is not Failure.QUOTA or not replace_if_exhausted:
                     break

@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime
 
 from . import voice
-from .backends import Agy, Backend
+from .backends import Backend
 from .config import Config
 from .ipc import request
 from .paths import Paths
@@ -52,8 +52,6 @@ async def _backend_lines(backend: Backend, config: Config, state: State) -> list
         return [f"✗ {name}: `{backend.name} --version` failed"]
     problem = await backend.login_problem()
     lines = [f"✗ {name} {version}: {problem}" if problem else f"✓ {name} {version}, logged in"]
-    if isinstance(backend, Agy) and (trust := backend.trust_problem()):
-        lines.append(f"⚠️ {name}: {trust}, or it may ignore the shared files")
     lines.append(f"{name}: {_approval_line(backend, config, state)}")
     return lines
 
