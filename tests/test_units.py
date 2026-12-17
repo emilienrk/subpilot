@@ -45,6 +45,8 @@ def test_an_empty_config_works(tmp_path: Path) -> None:
     ("mcp_servers: {x: {url: 'https://x/${KEY}'}}", "${KEY} is not set in .env"),
     ("webhook: {routes: {x: {backend: gpt}}}", "webhook.routes.x.backend"),
     ("updates: {schedule: daily}", "updates.schedule"),
+    ("fallback: {agent: codex}", "fallback"), ("fallback: {agent: bogus, model: x}", "fallback.agent"),
+    ("fallback: {agent: agy, model: ''}", "fallback"),
     ("webhook: {enabled: true}", "WEBHOOK_SECRET"), ("- a", "expected a mapping")])
 def test_config_errors(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(ConfigError) as raised:

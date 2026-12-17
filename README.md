@@ -8,7 +8,7 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 
 - **Telegram**: text, files, albums, voice notes, topics, live view. A message sent during a turn joins it.
 - **One assistant**: the same personality, memory, skills and MCP servers for every agent. Switch with `/backend`, the
-  recent messages follow. When a quota runs out, another agent takes over.
+  recent messages follow. When a quota runs out, choose another installed agent with a button.
 - **Scheduled tasks**: "every morning at 8, sum up my mail". A weekly review keeps the memory up to date, and can be undone.
 - **Questions**: when an agent needs your choice, it asks with buttons and waits for your answer.
 - **Webhook and nightly updates** of the agents.
@@ -74,6 +74,7 @@ Everything is in `~/.subpilot` (or `SUBPILOT_HOME`). In `workspace/`, the folder
 
 ```yaml
 default_backend: claude        # claude, agy, opencode or codex
+fallback: null                 # e.g. {agent: codex, model: gpt-5}; tasks and webhooks only
 backends:                      # for each agent:
   claude:
     enabled: true
@@ -107,6 +108,10 @@ memory_review: {enabled: true, schedule: "0 20 * * 0"}
 updates: {enabled: true, schedule: "0 4 * * *"}
 env_passthrough: []            # variables the agents may see in spite of the filter below
 ```
+
+Tasks and webhooks use their chosen agent, or the active one if none was chosen. For an exhausted quota, missing CLI,
+login failure or unavailable service, only the configured fallback agent and model may take over. This does not switch
+the chat. Without a working fallback you get an error. A successful `[SILENT]` result still sends nothing.
 
 `~/.subpilot/.env` holds the secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `WEBHOOK_SECRET`, and whatever
 `mcp_servers` and `env_passthrough` use.

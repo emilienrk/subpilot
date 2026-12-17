@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from . import prompts
 from .config import Config, WebhookRoute
 from .delivery import SILENT, Delivery
-from .engine import Engine
+from .engine import AgentUnavailable, Engine
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +78,11 @@ async def answer_event(engine: Engine, delivery: Delivery, config: Config, name:
     """Have an agent handle the event in a fresh conversation, and send its answer."""
     route = config.webhook.routes.get(name, WebhookRoute())
     prompt = prompts.WEBHOOK.format(name=name, prompt=route.prompt or prompts.WEBHOOK_DEFAULT, payload=payload)
-    answer = await engine.background(prompt, "webhook", f"[webhook {name}] {payload}", route.backend)
+    try:
+        answer = await engine.background(prompt, "webhook", f"[webhook {name}] {payload}", route.backend)
+    except AgentUnavailable as error:
+        delivery.answer(0, f"❌ Webhook {name}: {error}")
+        return
     turn = answer.turn
     if turn.ok and turn.text.strip() == SILENT:
         return

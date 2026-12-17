@@ -42,6 +42,10 @@ class BackgroundAnswer:
     notice: str  # the switches to another agent, if any
 
 
+class AgentUnavailable(Exception):
+    """No installed agent can run this task or webhook."""
+
+
 class Engine:
     def __init__(self, config: Config, state: State, history: History, workspace: Workspace, telegram: Telegram,
                  buttons: Buttons, delivery: Delivery, backends: dict[str, Backend]) -> None:
@@ -411,19 +415,36 @@ class Engine:
 
     async def background(self, prompt: str, kind: str, recorded: str, backend: str | None = None,
                          topic: int = 0, replace_if_exhausted: bool = True) -> BackgroundAnswer:
-        """One answer in a fresh conversation, for a task or a webhook. One at a time.
+        """Run in a fresh conversation, with at most one explicit fallback for tasks and webhooks."""
+        async def attempt(name: str, model: str | None) -> Turn:
+            await asyncio.to_thread(self._workspace.prepare)
+            turn = self._turn(self.backends[name], topic, lambda: prompt, model)
+            await self._execute(turn)
+            return turn
 
-        An agent whose quota is used up is replaced by the next enabled one."""
         async with self._background_lock:
-            installed = self.installed
-            first = backend if backend in installed else self._state.active_backend
-            notices = []
-            for name in (first, *(other for other in installed if other != first)):
-                await asyncio.to_thread(self._workspace.prepare)
-                turn = self._turn(self.backends[name], topic, lambda: prompt, self._state.model_for(name))
-                await self._execute(turn)
-                if turn.failure is not Failure.QUOTA or not replace_if_exhausted:
-                    break
-                notices.append(f"⛔ {turn.backend.label}'s quota is used up.")
+            name = backend or self._state.active_backend
+            model = self._state.model_for(name)
+            fallback = self._config.fallback if replace_if_exhausted and kind in ("task", "webhook") else None
+            notice = ""
+            turn = None
+            if name not in self.installed:
+                notice = f"⛔ {name} is not installed or enabled."
+            else:
+                turn = await attempt(name, model)
+                if turn.failure is Failure.QUOTA:
+                    notice = f"⛔ {turn.backend.label}'s quota is used up."
+                elif turn.failure in (Failure.LOGIN, Failure.TRANSIENT, Failure.SATURATED):
+                    notice = f"⛔ {turn.backend.label} is unavailable."
+            if notice:
+                if not fallback or (fallback.agent, fallback.model) == (name, model):
+                    notice += " No other fallback configured."
+                elif fallback.agent not in self.installed:
+                    notice += f" Fallback {fallback.agent} is not installed."
+                else:
+                    notice += f" Fallback: {self.backends[fallback.agent].label} ({fallback.model})."
+                    turn = await attempt(fallback.agent, fallback.model)
+            if turn is None:
+                raise AgentUnavailable(notice)
             self._record(turn, kind, recorded)
-            return BackgroundAnswer(turn, " ".join(notices))
+            return BackgroundAnswer(turn, notice)

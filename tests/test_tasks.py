@@ -42,14 +42,40 @@ async def test_silent_and_failures(bot: Harness) -> None:
     await bot.shows("panic: something broke")
 
 
-async def test_exhausted_quota_switches_to_another_agent(bot: Harness) -> None:
+async def test_exhausted_quota_uses_only_configured_fallback(bot: Harness) -> None:
+    bot.configure(fallback={"agent": "opencode", "model": "test/two"})
     bot.mode("claude", "quota")
-    bot.mode("agy", "quota")
     await bot.start()
     bot.daemon.scheduler.start(add(bot, "SAY the news"))
     shown = await bot.shows("the news")
-    assert "Claude's quota is used up. ⛔ Antigravity's quota is used up." in shown and "opencode" in shown
+    assert "Claude's quota is used up. Fallback: opencode (test/two)" in shown
+    assert [call["agent"] for call in bot.calls()] == ["claude", "opencode"]
+    assert "test/two" in bot.calls()[-1]["args"]
     assert bot.daemon.state.active_backend == "claude"
+
+
+@pytest.mark.parametrize("configured", [False, True])
+async def test_no_implicit_fallback_chain(bot: Harness, configured: bool) -> None:
+    if configured:
+        bot.configure(fallback={"agent": "codex", "model": "test"})
+    bot.mode("claude", "quota")
+    bot.mode("codex", "quota")
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "do this"))
+    shown = await bot.shows("quota is used up")
+    assert ("Fallback: Codex (test)" if configured else "No other fallback configured") in shown
+    assert "❌" in shown
+    assert [call["agent"] for call in bot.calls()] == (["claude", "codex"] if configured else ["claude"])
+
+
+async def test_missing_webhook_agent_uses_fallback(bot: Harness) -> None:
+    bot.configure(backends={"agy": {"path": "/missing/agy"}}, fallback={"agent": "codex", "model": "test"},
+                  webhook={"routes": {"deploy": {"backend": "agy"}}})
+    await bot.start()
+    await bot.daemon._on_webhook("deploy", "SAY done")
+    assert "agy is not installed or enabled. Fallback: Codex (test)" in await bot.shows("done")
+    call, = bot.calls()
+    assert call["agent"] == "codex" and "test" in call["args"]
 
 
 async def test_pinned_agent(bot: Harness) -> None:

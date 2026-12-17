@@ -32,6 +32,12 @@ class BackendConfig:
 
 
 @dataclass
+class Fallback:
+    agent: str
+    model: str
+
+
+@dataclass
 class VoiceConfig:
     replies: Literal["off", "mirror", "always"] = "off"
     name: str = "en-US-AriaNeural"
@@ -76,6 +82,7 @@ class UpdatesConfig:
 @dataclass
 class Config:
     default_backend: str = "claude"
+    fallback: Fallback | None = None
     backends: dict[str, BackendConfig] = field(default_factory=dict)
     effort: str | None = None
     timezone: str | None = None
@@ -208,6 +215,10 @@ def _validate(config: Config) -> None:
     _check_backend(config.default_backend, "default_backend")
     if not config.backends[config.default_backend].enabled:
         raise ConfigError(f"default_backend: {config.default_backend} is disabled")
+    if config.fallback:
+        _check_backend(config.fallback.agent, "fallback.agent")
+        if config.fallback.agent not in config.enabled_backends or not config.fallback.model.strip():
+            raise ConfigError("fallback: choose an enabled agent and a non-empty model")
     if config.effort is not None and config.effort not in EFFORTS:
         raise ConfigError(f"effort: expected one of {', '.join(EFFORTS)}, got {config.effort!r}")
     try:
