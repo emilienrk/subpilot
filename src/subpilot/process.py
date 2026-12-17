@@ -50,17 +50,17 @@ async def stop_group(process: asyncio.subprocess.Process) -> None:
 
 
 async def capture(command: list[str], env: dict[str, str] | None = None, cwd: Path | None = None,
-                  timeout: float = 60) -> tuple[int, str]:
+                  timeout: float = 60, stdin: str = "") -> tuple[int, str]:
     """(exit code, output with stderr) of a short command. A missing binary or a timeout is an error code."""
     try:
         process = await asyncio.create_subprocess_exec(
-            *command, env=env, cwd=cwd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            *command, env=env, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, start_new_session=True)
     except OSError as error:
         return 127, str(error)
     try:
         async with asyncio.timeout(timeout):
-            output, _ = await process.communicate()
+            output, _ = await process.communicate(stdin.encode())
     except TimeoutError:
         await stop_group(process)
         return 124, f"no answer in {timeout:.0f} s"

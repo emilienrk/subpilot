@@ -1,5 +1,6 @@
 """Stand-in for Codex: the events of `codex exec --json`, as recorded from 0.177.4."""
 
+import json
 import sys
 import uuid
 from pathlib import Path
@@ -19,6 +20,11 @@ def main() -> None:
                        "   \x1b[94m6VSI-GCVPT\x1b[0m\n", with_code=False)
         return
     if arguments == ["update"]:
+        return
+    if arguments == ["debug", "models"]:
+        print("WARNING: proceeding {anyway}")
+        print(json.dumps({"models": [{"slug": "gpt-x", "display_name": "GPT X", "visibility": "list"},
+                                     {"slug": "internal", "display_name": "Internal", "visibility": "hide"}]}))
         return
     prompt = sys.stdin.read()
     resumed = arguments[2] if arguments[1] == "resume" else None

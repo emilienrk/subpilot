@@ -30,8 +30,8 @@ class Login:
     async def run(self, backend: Backend, topic: int, account: str | None = None) -> None:
         """Sign an agent in. Asks which account when the agent knows several and none is given."""
         label = f"{backend.mark} {backend.label}"
-        if backend.find_binary() is None:
-            await self._telegram.send(topic, f"{label} is not installed.")
+        if problem := await backend.version_problem():
+            await self._telegram.send(topic, f"{label}: {problem}")
         elif backend.name in self._running:
             await self._telegram.send(topic, f"{label}: a login is already waiting for you.")
         elif account is None and len(backend.logins) > 1:

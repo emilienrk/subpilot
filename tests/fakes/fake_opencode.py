@@ -11,7 +11,7 @@ from common import answer, emit, log, login, mode, option, pause_for
 def main() -> None:
     arguments = sys.argv[1:]
     if arguments == ["--version"]:
-        print("2.6.0")
+        print("1.18.35" if mode("opencode") == "old" else "2.6.0")
         return
     if arguments[:2] == ["auth", "login"]:
         login("opencode", "●  Enter code: F421-CE83\n│\n●  https://login.example/device\n│\n◇  Waiting for authorization...",

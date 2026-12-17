@@ -17,6 +17,8 @@ class OpenCode(Backend):
     label = "opencode"
     mark = "⌬"
     can_fork = True
+    installer = "https://opencode.ai/v2/install"
+    oldest_version = 2
     # Accounts that sign in with a link. API keys need opencode's own terminal.
     logins: ClassVar = {
         "OpenCode": ("auth", "login", "--standalone", "opencode", "--method", "device"),
@@ -92,9 +94,9 @@ class OpenCode(Backend):
         run.finish(False, error=text)
 
     async def login_problem(self) -> str:
-        return "" if await self.models() else "no model available: send /login to the bot"
+        return "" if await self.models(fresh=True) else "no model available: send /login to the bot"
 
-    async def models(self) -> list[str]:
+    async def list_models(self) -> dict[str, str]:
         code, output = await self.query("models", "--standalone")
         lines = [line.strip() for line in output.splitlines()] if code == 0 else []
-        return [line for line in lines if re.fullmatch(r"\S+/\S+", line)]
+        return {line: line for line in lines if re.fullmatch(r"\S+/\S+", line)}

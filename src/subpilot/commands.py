@@ -1,5 +1,6 @@
 """The / commands: those subpilot handles, the skills, and the ones forwarded to the active agent."""
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -210,7 +211,7 @@ class Commands:
         title = f"{backend.label}'s model: {current}"
         if len(known_models) > _MODEL_BUTTONS or not known_models:
             title += "\n/model <name> sets any other one."
-        names = {name: name for name in ["default", *known_models[:_MODEL_BUTTONS]]}
+        names = {"default": "default", **dict(list(known_models.items())[:_MODEL_BUTTONS])}
         await self._choose(message, arguments, title, names, set_model)
 
     async def _effort(self, message: Message, arguments: str) -> None:
@@ -287,8 +288,23 @@ class Commands:
             self._engine.spawn(self._logins.run(self._engine.backends[name], message.topic))
             return Card(f"🔑 {self._engine.backends[name].label}: one moment…")
 
-        names = {name: backend.label for name, backend in self._engine.installed.items()}
-        await self._choose(message, arguments, "Which agent signs in?", names, sign_in)
+        async def offer() -> None:
+            agents = self._engine.installed
+            problems = await asyncio.gather(*(backend.login_problem() for backend in agents.values()))
+            ready = [f"{backend.label} (/login {name})"
+                     for (name, backend), problem in zip(agents.items(), problems, strict=True) if not problem]
+            names = {name: agents[name].label for name, problem in zip(agents, problems, strict=True) if problem}
+            signed_in = f"Already signed in: {', '.join(ready)}" if ready else ""
+            if names:
+                await self._choose(message, "", f"Which agent signs in?\n{signed_in}".strip(), names, sign_in)
+            else:
+                await self._say(message, f"✅ {signed_in}")
+
+        if arguments:
+            names = {name: backend.label for name, backend in self._engine.installed.items()}
+            await self._choose(message, arguments, "", names, sign_in)
+        else:
+            self._engine.spawn(offer())
 
     async def _doctor(self, message: Message, arguments: str) -> None:
         async def check() -> None:

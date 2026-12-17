@@ -2,16 +2,12 @@
 
 import json
 import re
-import time
 from typing import Any, ClassVar
 
-from ..config import Config
-from ..paths import Paths
 from ..run import Failure, Run
 from .base import Backend, describe
 
 _MAX_ARGUMENT = 100_000  # bytes: Linux limits one argument to 128 KiB
-_MODELS_TTL_S = 3600
 
 # Some model ids carry the effort (gemini-3.8-flash-high), and --effort conflicts with those.
 _EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
@@ -28,6 +24,7 @@ class Agy(Backend):
     mark = "🛸"
     hears_audio = True
     expands_commands = True
+    installer = "https://antigravity.google/cli/install.sh"
     logins: ClassVar = {"Google": ("login", "--no-browser")}
     login_takes_code = True
     forwarded = ("compact", "goal", "boost", "swarm")
@@ -39,11 +36,6 @@ class Agy(Backend):
         (Failure.LOST, re.compile(r"conversation .*not found|no such conversation", re.I)),
         (Failure.LOGIN, re.compile(r"authentication (?:required|failed)|sign in", re.I)),
     )
-
-    def __init__(self, config: Config, paths: Paths) -> None:
-        super().__init__(config, paths)
-        self._models: list[str] = []
-        self._models_at = 0.0
 
     async def command(self, run: Run, prompt: str) -> tuple[list[str], str | None]:
         # Trust the workspace for this run: agy ignores the generated files of a folder it does not trust.
@@ -110,13 +102,10 @@ class Agy(Backend):
     def leaked_reasoning(self, run: Run) -> bool:
         return run.result is not None and bool(_THOUGHT.match(run.result.text + "\n"))
 
-    async def models(self) -> list[str]:
-        if not self._models or time.time() - self._models_at > _MODELS_TTL_S:
-            code, output = await self.query("models")
-            if code == 0:
-                self._models = [line.split("\t")[0].strip() for line in output.splitlines() if "\t" in line]
-                self._models_at = time.time()
-        return self._models
+    async def list_models(self) -> dict[str, str]:
+        code, output = await self.query("models")
+        rows = [line.split("\t") for line in output.splitlines() if "\t" in line] if code == 0 else []
+        return {row[0].strip(): row[1].strip() for row in rows}
 
     async def login_problem(self) -> str:
         code, output = await self.query("models")

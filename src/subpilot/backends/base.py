@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import shutil
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
@@ -16,6 +17,7 @@ from ..run import Failure, Run
 _PARAMETERS = ("command", "CommandLine", "file_path", "filePath", "AbsolutePath", "TargetFile", "url", "Url", "query",
                "Query", "pattern", "Pattern", "path", "SearchPath", "DirectoryPath", "name", "skill", "description",
                "prompt", "question", "text", "code")
+_MODELS_TTL_S = 3600
 
 
 class Backend(ABC):
@@ -29,6 +31,8 @@ class Backend(ABC):
     forwarded: ClassVar[tuple[str, ...]] = ()  # the CLI's own commands that are work, not settings
     logins: ClassVar[dict[str, tuple[str, ...]]]  # account -> the CLI's login command, which prints a link
     login_takes_code: ClassVar[bool] = False  # the page gives a code to write on the command's stdin
+    installer: ClassVar[str]  # the official install script
+    oldest_version: ClassVar[int] = 0  # the first major version that subpilot can drive
     update_command: ClassVar[tuple[str, ...]] = ("update",)
     failures: ClassVar[tuple[tuple[Failure, re.Pattern[str]], ...]]  # the first match wins
 
@@ -36,13 +40,16 @@ class Backend(ABC):
         self.config = config
         self.settings = config.backends[self.name]
         self.paths = paths
+        self._models: dict[str, str] = {}
+        self._models_at = 0.0
 
     # ── running it ──
 
     def find_binary(self) -> str | None:
         name = str(Path(self.settings.path).expanduser()) if self.settings.path else self.name
-        usual = [str(Path.home() / directory) for directory in (".local/bin", ".opencode/bin")]
-        return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", ""), *usual]))
+        # First where the official installers put them: an older copy may remain elsewhere.
+        official = [str(Path.home() / directory) for directory in (".opencode/bin", ".local/bin")]
+        return shutil.which(name, path=os.pathsep.join([*official, os.environ.get("PATH", "")]))
 
     @abstractmethod
     async def command(self, run: Run, prompt: str) -> tuple[list[str], str | None]:
@@ -70,13 +77,13 @@ class Backend(ABC):
 
     # ── asking it things outside a turn ──
 
-    async def query(self, *arguments: str, timeout: float = 60) -> tuple[int, str]:
+    async def query(self, *arguments: str, timeout: float = 60, stdin: str = "") -> tuple[int, str]:
         binary = self.find_binary()
         if binary is None:
             return 127, "not installed"
         cwd = self.paths.workspace if self.paths.workspace.is_dir() else None
         env = self.environment(agent_environment(self.config))
-        return await capture([binary, *arguments], env=env, cwd=cwd, timeout=timeout)
+        return await capture([binary, *arguments], env=env, cwd=cwd, timeout=timeout, stdin=stdin)
 
     async def start(self, *arguments: str) -> asyncio.subprocess.Process:
         """A command of the CLI to talk with, through pipes."""
@@ -95,9 +102,28 @@ class Backend(ABC):
     async def login_problem(self) -> str:
         """Why no turn can work, or "" when the CLI is logged in."""
 
-    async def models(self) -> list[str]:
-        """Known model names, or an empty list when the CLI cannot list them."""
-        return []
+    async def version_problem(self) -> str:
+        """Why this version cannot work, or ""."""
+        if self.find_binary() is None:
+            return "not installed"
+        version = await self.version()
+        if not version:
+            return f"`{self.name} --version` failed"
+        if int(version.partition(".")[0]) < self.oldest_version:
+            return (f"version {version} is too old, subpilot needs version {self.oldest_version}: "
+                    f"`curl -fsSL {self.installer} | bash`")
+        return ""
+
+    async def models(self, fresh: bool = False) -> dict[str, str]:
+        """The models that the CLI lists now, as name -> label. Asked again every hour, or when `fresh`."""
+        if fresh or not self._models or time.time() - self._models_at > _MODELS_TTL_S:
+            self._models = await self.list_models()
+            self._models_at = time.time()
+        return self._models
+
+    @abstractmethod
+    async def list_models(self) -> dict[str, str]:
+        """Ask the CLI. Empty when it gives no list."""
 
     async def knows_model(self, name: str) -> bool:
         """False only when the CLI lists its models and this one is not there."""

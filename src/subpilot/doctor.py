@@ -45,8 +45,6 @@ async def _backend_lines(backend: Backend) -> list[str]:
     name = f"{backend.mark} {backend.label}"
     if backend.find_binary() is None:
         return [f"⚠️ {name}: not installed (or disable it in config.yaml: backends.{backend.name}.enabled)"]
-    version = await backend.version()
-    if not version:
-        return [f"✗ {name}: `{backend.name} --version` failed"]
-    problem = await backend.login_problem()
-    return [f"✗ {name} {version}: {problem}" if problem else f"✓ {name} {version}, logged in"]
+    if problem := await backend.version_problem() or await backend.login_problem():
+        return [f"✗ {name}: {problem}"]
+    return [f"✓ {name} {await backend.version()}, logged in"]

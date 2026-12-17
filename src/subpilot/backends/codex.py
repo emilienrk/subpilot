@@ -14,6 +14,7 @@ class Codex(Backend):
     name = "codex"
     label = "Codex"
     mark = "🌀"
+    installer = "https://chatgpt.com/codex/install.sh"
     logins: ClassVar = {"ChatGPT": ("login", "--device-auth")}
     failures = (
         (Failure.LOST, re.compile(r"no rollout found|thread/resume failed|context.{0,20}(?:window|length)", re.I)),
@@ -56,6 +57,15 @@ class Codex(Backend):
     async def login_problem(self) -> str:
         code, _ = await self.query("login", "status")
         return "" if code == 0 else "not logged in: send /login to the bot"
+
+    async def list_models(self) -> dict[str, str]:
+        _, output = await self.query("debug", "models")
+        try:
+            start = max(output.find('{"models"'), 0)  # after its warnings
+            models = json.JSONDecoder().raw_decode(output, start)[0]["models"]
+            return {model["slug"]: model["display_name"] for model in models if model["visibility"] == "list"}
+        except (ValueError, KeyError, TypeError):
+            return {}
 
 
 def _describe_item(item: dict[str, Any]) -> str:

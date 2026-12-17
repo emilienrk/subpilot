@@ -26,7 +26,13 @@ def main() -> None:
         return
     if sys.argv[1:] == ["update"]:
         sys.exit(1 if mode("claude") == "update-fails" else 0)
-    prompt = json.loads(sys.stdin.readline())["message"]["content"]
+    first = json.loads(sys.stdin.readline())
+    if first["type"] == "control_request":
+        models = [("default", "Default"), ("opus", "Opus 5.5"), ("claude-opus-5", "Opus 5")]
+        emit({"type": "control_response", "response": {"response": {
+            "models": [{"value": name, "displayName": label} for name, label in models]}}})
+        return
+    prompt = first["message"]["content"]
     resumed, fork = option("--resume"), "--fork-session" in sys.argv
     log("claude", prompt, resumed, fork=fork)
     if mode("claude") == "lost" and resumed:

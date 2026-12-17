@@ -36,6 +36,20 @@ async def test_login_with_a_code_to_enter_on_the_page(bot: Harness, agent: str, 
     assert bot.telegram.labels() == []
 
 
+async def test_login_offers_only_the_agents_that_are_not_signed_in(bot: Harness) -> None:
+    bot.mode("codex", "logged-out")
+    bot.mode("opencode", "old")
+    await bot.start()
+    bot.telegram.say("/login")
+    shown = await bot.shows("Which agent signs in?")
+    assert bot.telegram.labels() == ["Codex"] and "Already signed in: Claude (/login claude)" in shown
+    bot.telegram.say("/login opencode")
+    await bot.shows("version 1.18.35 is too old, subpilot needs version 2")
+    bot.mode("codex", "ok")
+    bot.telegram.say("/login")
+    await bot.shows("✅ Already signed in")
+
+
 async def test_login_refused_then_cancelled(bot: Harness) -> None:
     bot.mode("claude", "logged-out")
     await bot.start()

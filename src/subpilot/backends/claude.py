@@ -1,5 +1,6 @@
 """Claude Code (`claude -p`)."""
 
+import contextlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ class Claude(Backend):
     live_input = True
     can_fork = True
     expands_commands = True
+    installer = "https://claude.ai/install.sh"
     logins: ClassVar = {"Claude": ("auth", "login")}
     login_takes_code = True
     forwarded = ("compact", "code-review", "security-review", "goal")
@@ -102,8 +104,18 @@ class Claude(Backend):
             return "`claude auth status` failed"
         return "" if logged_in else "not logged in: send /login to the bot"
 
-    async def models(self) -> list[str]:
-        return ["opus", "sonnet", "haiku", "fable"]
+    async def list_models(self) -> dict[str, str]:
+        # The handshake of a session holds the list. Without a message after it, no turn begins.
+        hello = json.dumps({"type": "control_request", "request_id": "1", "request": {"subtype": "initialize"}})
+        _, output = await self.query(
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--setting-sources", "project", "--strict-mcp-config", stdin=hello + "\n")
+        for line in output.splitlines():
+            with contextlib.suppress(ValueError, AttributeError):
+                models = json.loads(line).get("response", {}).get("response", {}).get("models", [])
+                if models:
+                    return {model["value"]: model["displayName"] for model in models if model["value"] != "default"}
+        return {}
 
     async def knows_model(self, name: str) -> bool:
         return name.startswith("claude-") or await super().knows_model(name)

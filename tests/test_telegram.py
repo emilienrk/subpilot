@@ -326,6 +326,20 @@ async def test_information_commands(bot: Harness) -> None:
     await bot.shows("Gemini: weekly 73% left")
 
 
+@pytest.mark.parametrize(("agent", "labels", "chosen"), [
+    ("claude", ["default", "Opus 5.5", "Opus 5"], "claude-opus-5"), ("codex", ["default", "GPT X"], "gpt-x"),
+    ("agy", ["default", "Gemini 3.8 Flash (High)", "Gemini 3.8 Flash (Low)"], "gemini-3.8-flash-low")])
+async def test_models_come_from_the_cli(bot: Harness, agent: str, labels: list[str], chosen: str) -> None:
+    bot.configure(default_backend=agent)
+    await bot.start()
+    bot.telegram.say("/model")
+    await bot.shows("model: its default")
+    assert bot.telegram.labels() == labels
+    bot.telegram.press(labels[-1])
+    await bot.shows(f"model: {chosen}")
+    assert not bot.calls()
+
+
 async def test_model_and_retry(bot: Harness) -> None:
     await bot.start()
     bot.telegram.say("/model nonsense")
