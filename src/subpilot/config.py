@@ -68,12 +68,6 @@ class WebhookConfig:
 
 
 @dataclass
-class MemoryReviewConfig:
-    enabled: bool = True
-    schedule: str = "0 20 * * 0"
-
-
-@dataclass
 class UpdatesConfig:
     enabled: bool = True
     schedule: str = "0 4 * * *"
@@ -93,7 +87,7 @@ class Config:
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     mcp_servers: dict[str, McpServer] = field(default_factory=dict)
     webhook: WebhookConfig = field(default_factory=WebhookConfig)
-    memory_review: MemoryReviewConfig = field(default_factory=MemoryReviewConfig)
+    memory_review: bool = True
     updates: UpdatesConfig = field(default_factory=UpdatesConfig)
     env_passthrough: list[str] = field(default_factory=list)
 
@@ -233,11 +227,10 @@ def _validate(config: Config) -> None:
         _check_backend(route.backend, f"webhook.routes.{name}.backend")
     if config.webhook.enabled and len(config.webhook_secret) < 16:
         raise ConfigError("webhook: set WEBHOOK_SECRET in .env (16 characters at least)")
-    for where, schedule in (("memory_review", config.memory_review.schedule), ("updates", config.updates.schedule)):
-        try:
-            cron.parse(schedule)
-        except ValueError as error:
-            raise ConfigError(f"{where}.schedule: {error}") from error
+    try:
+        cron.parse(config.updates.schedule)
+    except ValueError as error:
+        raise ConfigError(f"updates.schedule: {error}") from error
 
 
 def _check_backend(name: str | None, where: str) -> None:

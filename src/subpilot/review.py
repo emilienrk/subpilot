@@ -1,92 +1,118 @@
-"""The weekly memory review: an agent reads what was said and updates the shared memory. It can be undone."""
+"""Review substantial conversations after a switch or idle period."""
 
-import hashlib
-import shutil
+import asyncio
+import json
+import logging
 import time
-from pathlib import Path
+from datetime import datetime
 
 from . import prompts
-from .buttons import Button, Buttons, Card
-from .delivery import SILENT
+from .buttons import Button, Card
+from .config import Config
+from .delivery import Delivery
 from .engine import Engine
-from .files import write_atomic
-from .history import History, as_text
+from .history import History
+from .memory import Change, apply, contents, undo
 from .paths import Paths
-from .state import State
-from .workspace import MEMORY_LIMITS
+from .state import Conversation, State
 
-_EXCHANGE_CHARS = 4000
+logger = logging.getLogger(__name__)
+QUIET_S = 45 * 60
+CHECK_S = 60
+INPUT_CHARS = 12_000
 
 
 class MemoryReview:
-    def __init__(self, paths: Paths, state: State, history: History, engine: Engine, buttons: Buttons) -> None:
-        self._paths = paths
+    def __init__(self, config: Config, paths: Paths, state: State, history: History, engine: Engine,
+                 delivery: Delivery) -> None:
+        self._config = config
+        self._workspace = paths.workspace
         self._state = state
         self._history = history
         self._engine = engine
-        self._buttons = buttons
+        self._delivery = delivery
+        self.wake = asyncio.Event()
+        self._checked: dict[str, float] = {}
 
-    async def run(self) -> tuple[bool, bool]:
-        """Return success and whether a review notice was sent."""
-        started = time.time()
-        exchanges = self._history.said_since(self._state.last_review)
-        if not exchanges:
-            return True, False
-        source = self._paths.home / "review-exchanges.txt"
-        write_atomic(source, as_text(exchanges, _EXCHANGE_CHARS), 0o600)
-        self._back_up()
-        before = self._digest()
-        prompt = prompts.REVIEW.format(exchanges=source, workspace=self._paths.workspace,
-                                       user_limit=MEMORY_LIMITS["USER.md"], memory_limit=MEMORY_LIMITS["MEMORY.md"])
-        try:
-            answer = await self._engine.background(prompt, "review", "[memory review]")
-        finally:
-            source.unlink(missing_ok=True)
-        if answer.turn.ok:
-            self._state.last_review = started
-            self._state.save()
-        changed = self._digest() != before
-        if changed:
-            await self._report(answer.turn.text)
+    async def loop(self) -> None:
+        while True:
+            self.wake.clear()
+            await self.run()
+            try:
+                async with asyncio.timeout(CHECK_S):
+                    await self.wake.wait()
+            except TimeoutError:
+                continue
+
+    async def run(self) -> None:
+        if not self._config.memory_review or self._engine.busy or self._state.incoming:
+            return
+        now = time.time()
+        today = datetime.fromtimestamp(now, self._config.tz).date().isoformat()
+        for topic in list(self._state.topics.values()):
+            for conversation in (*topic.past, topic.current):
+                if (not conversation.last_activity or conversation.reviewed_on == today
+                        or self._checked.get(conversation.id) == conversation.last_activity):
+                    continue
+                if conversation is topic.current and now - conversation.last_activity < QUIET_S:
+                    continue
+                if self._engine.busy:
+                    return
+                try:
+                    await self._review(conversation, today)
+                except Exception:
+                    logger.exception("memory review failed for %s; will retry", conversation.id)
+
+    async def _review(self, conversation: Conversation, today: str) -> None:
+        activity = conversation.last_activity
+        exchanges = await asyncio.to_thread(self._history.conversation, conversation.id)
+        if self._engine.busy or self._state.incoming or conversation.last_activity != activity:
+            return
+        messages = {key: text for e in exchanges for key, text in e.typed.items()
+                    if int(key) > conversation.reviewed_through}
+        if len(messages) < 8 or sum(map(len, messages.values())) < 3000:
+            self._checked[conversation.id] = activity
+            return
+        batch: dict[str, str] = {}
+        remaining = INPUT_CHARS
+        for key in sorted(messages, key=int):
+            text = messages[key]
+            if batch and len(text) > remaining:
+                break
+            batch[key] = text
+            remaining -= len(text)
+        memory = contents(self._workspace)
+        prompt = prompts.REVIEW + json.dumps({"memory": memory, "messages": batch}, ensure_ascii=False)
+        answer = await self._engine.background(prompt, "review", "[memory review]")
         if not answer.turn.ok:
-            raise RuntimeError("stopped" if answer.turn.stopped else answer.turn.run.error)
-        return True, changed
+            raise RuntimeError(answer.turn.run.error)
+        proposals = json.loads(answer.turn.text)
+        if not isinstance(proposals, list):
+            raise ValueError("memory review did not return an array")
+        date = datetime.now(self._config.tz).strftime("%Y-%m-%d %H:%M %Z")
+        changes = apply(self._workspace, proposals, batch, date, memory)
+        conversation.reviewed_through = max(map(int, batch))
+        conversation.reviewed_on = today
+        if changes:
+            self._state.memory_changes = (changes + self._state.memory_changes)[:10]
+            self._delivery.answer(0, "🧠 Memory updated. /memory shows what changed.")
+        self._state.save()
 
-    async def _report(self, summary: str) -> None:
-        async def undo() -> Card:
-            self._restore()
-            return Card("↩️ Memory review undone.")
+    def card(self) -> Card:
+        lines = [f"**{name}**\n{text}" for name, text in contents(self._workspace).items()]
+        rows = []
+        for number, change in enumerate(self._state.memory_changes, 1):
+            lines.append(f"{number}. {change.date} · {change.file}\n"
+                         f"{change.before or '(new)'} → {change.after or '(removed)'}\n{change.quotes}")
+            rows.append([self._undo_button(number, change)])
+        return Card("\n\n".join(lines), rows)
 
-        async def keep() -> Card:
-            return Card(text)
+    def _undo_button(self, number: int, change: Change) -> Button:
+        async def revert() -> Card:
+            if change not in self._state.memory_changes or not undo(self._workspace, change):
+                return Card("Cannot undo: this entry has changed since the review.")
+            self._state.memory_changes.remove(change)
+            self._state.save()
+            return Card(f"Undone: {change.file} · {change.after or change.before}")
 
-        shown = "I updated your memory files." if summary.strip() in ("", SILENT) else summary.strip()[:1500]
-        text = f"🧠 {shown}\n\n(Previous files: {self._paths.review_backup})"
-        await self._buttons.send(0, Card(text, [[Button("Undo", undo), Button("OK", keep)]]))
-
-    def _reviewed(self, root: Path) -> list[Path]:
-        return [*(root / name for name in MEMORY_LIMITS), root / "skills"]
-
-    def _digest(self) -> str:
-        digest = hashlib.sha256()
-        for path in self._reviewed(self._paths.workspace):
-            for file in [path] if path.is_file() else sorted(path.rglob("*")):
-                if file.is_file():
-                    digest.update(str(file).encode() + b"\0" + file.read_bytes() + b"\0")
-        return digest.hexdigest()
-
-    def _back_up(self) -> None:
-        shutil.rmtree(self._paths.review_backup, ignore_errors=True)
-        self._paths.review_backup.mkdir(parents=True)
-        self._copy(self._paths.workspace, self._paths.review_backup)
-
-    def _restore(self) -> None:
-        shutil.rmtree(self._paths.skills)
-        self._copy(self._paths.review_backup, self._paths.workspace)
-
-    def _copy(self, source: Path, destination: Path) -> None:
-        for path in self._reviewed(source):
-            if path.is_dir():
-                shutil.copytree(path, destination / path.name, symlinks=True)
-            elif path.is_file():
-                shutil.copy2(path, destination / path.name)
+        return Button(f"Undo {number}", revert)

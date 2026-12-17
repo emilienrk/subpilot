@@ -257,7 +257,9 @@ class Engine:
         if turn.ok and backend.name in conversation.sessions:
             # What the agent read or wrote during the turn is known to it.
             conversation.sessions[backend.name].seen = self._workspace.memory_digests()
-        self._record(turn, "chat", "\n\n".join([text, *self._joined_texts]))
+        typed = {str(m.message_id): m.text for m in messages if m.typed and m.message_id and m.text.strip()}
+        conversation.last_activity = time.time()
+        self._record(turn, "chat", "\n\n".join([text, *self._joined_texts]), typed)
         spoke = any(message.voices for message in messages)
         await self._report(turn, messages, spoken=self._config.voice.replies == "always"
                            or (self._config.voice.replies == "mirror" and spoke))
@@ -318,11 +320,11 @@ class Engine:
 
     # ── its answer ──
 
-    def _record(self, turn: Turn, kind: str, user: str) -> None:
+    def _record(self, turn: Turn, kind: str, user: str, typed: dict[str, str] | None = None) -> None:
         if turn.ok or turn.text:
             answer = turn.text if turn.ok else f"{turn.text}\n[interrupted]"
             self._history.append(Exchange(time.time(), kind, turn.topic, turn.backend.name, user, answer,
-                                          turn.conversation_id))
+                                          turn.conversation_id, typed or {}))
 
     def footer(self, turn: Turn, label: str = "") -> str:
         return " · ".join(part for part in (f"{turn.backend.mark} {turn.backend.label}", label,

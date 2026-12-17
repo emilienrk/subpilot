@@ -258,7 +258,7 @@ async def test_forwarded_commands_and_skills(bot: Harness) -> None:
     await bot.shows("ECHO Use the skill morning-news. today")
 
 
-@pytest.mark.parametrize("command", ["/config", "/permissions", "/memory", "/plugin", "/schedule"])
+@pytest.mark.parametrize("command", ["/config", "/permissions", "/plugin", "/schedule"])
 async def test_settings_of_the_agents_are_refused(bot: Harness, command: str) -> None:
     await bot.start()
     bot.telegram.say(command)

@@ -140,13 +140,14 @@ async def test_task_actions_and_errors(bot: Harness) -> None:
     for arguments, answer in (
             ({"action": "list"}, "News (0 8 * * *)"), ({"action": "pause", "id": task.id}, "News: pause done"),
             ({"action": "resume", "id": task.id}, "News: resume done"), ({"action": "delete", "id": "nope"}, "no task 'nope'"),
-            ({"action": "delete", "id": "review"}, "is built in"), ({"action": "delete", "id": task.id}, "News: delete done"),
+            ({"action": "delete", "id": "review"}, "no task 'review'"), ({"action": "delete", "id": task.id}, "News: delete done"),
+            ({"action": "delete", "id": "updates"}, "is built in"),
             ({"action": "create", "name": "x", "prompt": "y", "schedule": "99 * * * *"}, "out of range"),
             ({"action": "create", "name": "x", "prompt": "y", "schedule": "2020-01-01 10:00"}, "in the past")):
         bot.telegram.say(f"TOOL task {json.dumps(arguments)}")
         await bot.shows(answer)
         await bot.idle()
-    assert [known.id for known in bot.daemon.scheduler.tasks] == ["review", "updates"]
+    assert [known.id for known in bot.daemon.scheduler.tasks] == ["updates"]
 
 
 def test_mcp_server_protocol(tmp_path: object) -> None:

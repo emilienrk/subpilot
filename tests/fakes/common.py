@@ -62,6 +62,8 @@ def leave_child() -> None:
 
 def answer(prompt: str, server: dict) -> str:
     """Do what the last line of the prompt says, and return the answer."""
+    if prompt.startswith("You are reviewing one conversation"):
+        return (DIRECTORY / "review.json").read_text()
     line = prompt.strip().splitlines()[-1] if prompt.strip() else ""
     verb, _, rest = line.partition(" ")
     if verb == "SAY":

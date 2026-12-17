@@ -10,6 +10,7 @@ from typing import Any
 
 from .config import Config
 from .files import read_json, write_json
+from .memory import Change
 
 PAST_CONVERSATIONS = 10
 
@@ -35,6 +36,7 @@ class Message:
     voices: list[str] = field(default_factory=list)
     quoted: str = ""
     as_is: bool = False  # a command for the CLI: sent alone, with nothing around it
+    typed: bool = False
     conversation_id: str = ""
 
 
@@ -52,6 +54,9 @@ class Conversation:
     title: str = ""
     sessions: dict[str, Session] = field(default_factory=dict)
     last_messages: list[Message] = field(default_factory=list)
+    last_activity: float = 0
+    reviewed_through: int = 0
+    reviewed_on: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Conversation":
@@ -106,7 +111,7 @@ class State:
         self.outbox = [Answer(**answer) for answer in data.get("outbox", [])]
         self.keyboards: list[int] = data.get("keyboards", [])  # messages whose buttons are still shown
         self.update_offset: int = data.get("update_offset", 0)
-        self.last_review: float = data.get("last_review", 0.0)
+        self.memory_changes = [Change(**change) for change in data.get("memory_changes", [])]
         self.usage: dict[str, Any] = data.get("usage", {})  # per agent, as its CLI last reported it
         self.init_suggested: bool = data.get("init_suggested", False)
         self.restart_notice: str = data.get("restart_notice", "")  # sent once, at the next start
@@ -114,6 +119,7 @@ class State:
     def save(self) -> None:
         data = {key: value for key, value in vars(self).items() if not key.startswith("_")}
         data["topics"] = {str(key): asdict(topic) for key, topic in self.topics.items()}
+        data["memory_changes"] = [asdict(change) for change in self.memory_changes]
         data["pending"] = [asdict(message) for message in self.pending]
         data["outbox"] = [asdict(answer) for answer in self.outbox]
         write_json(self._path, data)

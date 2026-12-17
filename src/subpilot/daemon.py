@@ -26,7 +26,7 @@ from .questions import Questions
 from .review import MemoryReview
 from .scheduler import Scheduler
 from .state import Message, State
-from .task_runs import REVIEW, UPDATES, TaskRuns
+from .task_runs import UPDATES, TaskRuns
 from .telegram import Telegram, TelegramError
 from .updates import Updates
 from .webhook import WebhookServer
@@ -55,14 +55,15 @@ class Daemon:
         self.engine = Engine(config, self.state, self.history, self.workspace, self.telegram, self.buttons,
                              self.delivery, create(config, paths))
         self.questions = Questions(self.buttons)
-        self.review = MemoryReview(paths, self.state, self.history, self.engine, self.buttons)
+        self.review = MemoryReview(config, paths, self.state, self.history, self.engine, self.delivery)
         self.updates = Updates(self.engine, self.telegram, self.state)
         self.task_runs = TaskRuns(config, self.engine, self.state, self.buttons, self.delivery,
-                                  {REVIEW: self.review.run, UPDATES: self.updates.nightly})
+                                  self.updates.nightly)
         self.scheduler = self.task_runs.scheduler = Scheduler(paths.tasks, config.tz, self.task_runs.run,
                                                               self.task_runs.interrupted)
         self.commands = Commands(config, paths, self.state, self.engine, self.workspace, self.telegram, self.buttons,
-                                 self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions))
+                                 self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions),
+                                 self.review)
         self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message,
                              self.buttons.press, self.state)
         self._agent_requests: dict[str, Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]] = {
@@ -83,6 +84,8 @@ class Daemon:
                     group.create_task(self._poll())
                     group.create_task(self.delivery.loop())
                     group.create_task(self.scheduler.loop())
+                    if self.config.memory_review:
+                        group.create_task(self.review.loop())
                     group.create_task(self._housekeeping())
             finally:
                 for server in servers:
@@ -94,8 +97,7 @@ class Daemon:
                 self.paths.socket.unlink(missing_ok=True)
 
     def _set_builtin_tasks(self) -> None:
-        review, updates = self.config.memory_review, self.config.updates
-        self.scheduler.set_builtin(REVIEW, "Memory review", review.schedule, review.enabled)
+        updates = self.config.updates
         self.scheduler.set_builtin(UPDATES, "Updates", updates.schedule, updates.enabled)
 
     async def _greet(self) -> None:

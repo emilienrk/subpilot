@@ -11,6 +11,7 @@ from .config import EFFORTS, Config
 from .engine import Engine
 from .login import Login
 from .paths import Paths
+from .review import MemoryReview
 from .state import Message, State
 from .task_runs import TaskRuns
 from .telegram import Telegram
@@ -31,7 +32,8 @@ Handler = Callable[[Message, str], Awaitable[None]]
 class Commands:
     def __init__(self, config: Config, paths: Paths, state: State, engine: Engine, workspace: Workspace,
                  telegram: Telegram, buttons: Buttons, task_runs: TaskRuns, updates: Updates,
-                 logins: Login) -> None:
+                 logins: Login, review: MemoryReview) -> None:
+        self._review = review
         self._config = config
         self._paths = paths
         self._state = state
@@ -53,6 +55,7 @@ class Commands:
             "retry": ("Run the last message again", self._retry),
             "btw": ("Ask a side question", self._btw),
             "tasks": ("Scheduled tasks", self._tasks),
+            "memory": ("See shared memory and undo individual changes", self._memory),
             "verbose": ("Show the agent's work live: on or off", self._verbose),
             "status": ("Agent, model, queue and quota", self._status),
             "skills": ("List the skills", self._skills),
@@ -145,6 +148,7 @@ class Commands:
 
     async def _new(self, message: Message, arguments: str) -> None:
         self._state.topic(message.topic).start_conversation()
+        self._review.wake.set()
         self._state.save()
         if arguments or message.files or message.voices:
             message.text = arguments
@@ -161,6 +165,7 @@ class Commands:
             async def choose() -> Card:
                 if conversation in topic.past:
                     topic.resume(conversation)
+                    self._review.wake.set()
                     self._state.save()
                 return Card(f"↩️ Back to: {conversation.title}")
             started = datetime.fromtimestamp(conversation.started, self._config.tz)
@@ -245,6 +250,9 @@ class Commands:
 
     async def _tasks(self, message: Message, arguments: str) -> None:
         await self._card(message, self._task_runs.list_card())
+
+    async def _memory(self, message: Message, arguments: str) -> None:
+        await self._card(message, self._review.card())
 
     async def _status(self, message: Message, arguments: str) -> None:
         backend = self._active()

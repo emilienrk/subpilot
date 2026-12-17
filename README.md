@@ -9,7 +9,8 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 - **Telegram**: text, files, albums, voice notes, topics, live view. A message sent during a turn joins it.
 - **One assistant**: the same personality, memory, skills and MCP servers for every agent. Switch with `/backend`, the
   unseen exchanges follow. When a quota runs out, choose another installed agent with a button.
-- **Scheduled tasks**: "every morning at 8, sum up my mail". A weekly review keeps the memory up to date, and can be undone.
+- **Scheduled tasks**: "every morning at 8, sum up my mail".
+- **Memory**: after substantial conversations, review lasting facts. `/memory` shows the evidence and individual undo buttons.
 - **Questions**: when an agent needs your choice, it asks with buttons and waits for your answer.
 - **Webhook and nightly updates** of the agents.
 
@@ -76,6 +77,12 @@ are retried separately, including after a restart.
 Everything is in `~/.subpilot` (or `SUBPILOT_HOME`). In `workspace/`, the folder where the agents work, you can edit `SOUL.md`
 (how they speak), `USER.md` (who you are), `MEMORY.md` and `skills/`.
 
+After `/new`, switching conversations or 45 quiet minutes, the active agent can review a conversation when idle.
+It takes at least eight new typed messages **and** 3,000 characters. A successful review, even with no changes,
+runs at most once per conversation per local day. Failures are logged and retried later. This uses your CLI quota.
+Only changes backed by exact quotes are applied to `USER.md` and `MEMORY.md`. `/memory` lists the last ten changes.
+Undo refuses to overwrite a changed entry. Set `memory_review: false` to disable automatic reviews.
+
 ## Settings
 
 `~/.subpilot/config.yaml`, read at startup. Every key is optional; these are the defaults, with examples in comments.
@@ -112,7 +119,7 @@ webhook:
   enabled: false
   port: 8765
   routes: {}                   # name: {prompt: what to do with the event, backend: claude}
-memory_review: {enabled: true, schedule: "0 20 * * 0"}
+memory_review: true
 updates: {enabled: true, schedule: "0 4 * * *"}
 env_passthrough: []            # variables the agents may see in spite of the filter below
 ```

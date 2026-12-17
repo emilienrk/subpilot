@@ -14,18 +14,18 @@ from .scheduler import Scheduler, Task
 from .state import State
 from .telegram import TelegramError
 
-REVIEW, UPDATES = "review", "updates"
+UPDATES = "updates"
 
 
 class TaskRuns:
     def __init__(self, config: Config, engine: Engine, state: State, buttons: Buttons, delivery: Delivery,
-                 builtins: dict[str, Callable[[], Awaitable[tuple[bool, bool] | None]]]) -> None:
+                 nightly: Callable[[], Awaitable[None]]) -> None:
         self._config = config
         self._engine = engine
         self._state = state
         self._buttons = buttons
         self._delivery = delivery
-        self._builtins = builtins
+        self._nightly = nightly
         self.scheduler: Scheduler  # set by the daemon: each needs the other
 
     async def interrupted(self, task: Task) -> None:
@@ -51,15 +51,9 @@ class TaskRuns:
         """Run a task once. The user hears of every failure."""
         try:
             if task.builtin:
-                self.scheduler.begin(task, "installed CLIs" if task.id == UPDATES else self._state.active_backend)
-                outcome = await self._builtins[task.id]()
-                if outcome is None:
-                    task.last_result = "check completed"
-                else:
-                    worked, notified = outcome
-                    task.last_result = "succeeded" if worked else "failed"
-                    if notified:
-                        task.delivery = "sent"
+                self.scheduler.begin(task, "installed CLIs")
+                await self._nightly()
+                task.last_result = "check completed"
             else:
                 await self._run_prompt(task)
         except Exception as error:

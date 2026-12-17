@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .files import write_atomic
@@ -19,6 +19,7 @@ class Exchange:
     user: str
     answer: str
     conversation_id: str = ""
+    typed: dict[str, str] = field(default_factory=dict)
 
 
 class History:
@@ -58,10 +59,6 @@ class History:
                 return f"The beginning is omitted here. The whole conversation is in {path}\n\n{latest}".strip()
         return as_text(unseen)
 
-    def said_since(self, since: float) -> list[Exchange]:
-        """What the user and the agents said to each other, scheduled tasks and webhooks excluded."""
-        return [e for e in self._all() if e.kind in ("chat", "btw") and e.at > since]
-
 
 def missed_by(backend: str, exchanges: list[Exchange]) -> list[Exchange]:
     """The exchanges that other agents had since `backend` last spoke."""
@@ -69,9 +66,5 @@ def missed_by(backend: str, exchanges: list[Exchange]) -> list[Exchange]:
     return exchanges[last + 1:]
 
 
-def as_text(exchanges: list[Exchange], chars: int | None = None) -> str:
-    return "\n\n".join(f"User: {_cut(e.user, chars)}\n{e.backend}: {_cut(e.answer, chars)}" for e in exchanges)
-
-
-def _cut(text: str, chars: int | None) -> str:
-    return text if chars is None or len(text) <= chars else text[:chars] + " […]"
+def as_text(exchanges: list[Exchange]) -> str:
+    return "\n\n".join(f"User: {e.user}\n{e.backend}: {e.answer}" for e in exchanges)

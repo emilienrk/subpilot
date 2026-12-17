@@ -109,6 +109,8 @@ class Intake:
         texts = [part.get("text") or part.get("caption") or _other_content(part) for part in parts]
         message = Message(_topic(first), first.get("message_id"), "\n".join(text for text in texts if text),
                           quoted=_quoted(first))
+        message.typed = (not message.text.startswith("/") and not any(p.get("forward_origin") for p in parts)
+                         and any(p.get("text") or p.get("caption") for p in parts))
         for part in parts:
             await self._save_media(part, message.files, message.voices)
         if original := first.get("reply_to_message"):

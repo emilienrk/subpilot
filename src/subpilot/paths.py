@@ -42,10 +42,6 @@ class Paths:
         return self.home / "daemon.lock"
 
     @property
-    def review_backup(self) -> Path:
-        return self.home / "review-backup"
-
-    @property
     def workspace(self) -> Path:
         return self.home / "workspace"
 

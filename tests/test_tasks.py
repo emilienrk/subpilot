@@ -7,7 +7,6 @@ import httpx
 import pytest
 
 from subpilot import updates
-from subpilot.history import Exchange
 from subpilot.scheduler import Task
 from subpilot.telegram import TelegramError
 
@@ -180,8 +179,8 @@ async def test_tasks_command(bot: Harness) -> None:
     await bot.start()
     task = add(bot, "SAY the news")
     bot.telegram.say("/tasks")
-    listed = await bot.shows("Memory review")
-    assert "Updates" in listed and "Job" in listed
+    listed = await bot.shows("Updates")
+    assert "Memory review" not in listed and "Job" in listed
     bot.telegram.press("⏰ Job")
     await bot.until(lambda: "Run now" in bot.telegram.labels())
     bot.telegram.press("Pause")
@@ -238,43 +237,6 @@ async def test_blocked_interruption_card_does_not_delay_other_tasks(bot: Harness
     await bot.until(waiting.is_set)
     await bot.shows("on time")
     assert len(bot.calls()) == 1
-
-
-async def test_memory_review_and_undo(bot: Harness) -> None:
-    await bot.start()
-    review = bot.daemon.review
-    await review.run()
-    assert bot.calls() == []  # nothing was said
-    memory = bot.paths.workspace / "MEMORY.md"
-    memory.write_text("old")
-    bot.daemon.history.append(Exchange(time.time(), "task", 0, "claude", "a task", "its answer"))
-    bot.daemon.history.append(Exchange(time.time(), "chat", 0, "codex", "my cat is Pixel", "ok"))
-
-    async def background(prompt: str, kind: str, recorded: str) -> object:
-        source = (bot.paths.home / "review-exchanges.txt").read_text()
-        assert "Pixel" in source and "a task" not in source and "Changing nothing is" in prompt
-        memory.write_text("Cat: Pixel")
-        (bot.paths.skills / "new").mkdir()
-        (bot.paths.skills / "new/SKILL.md").write_text("x")
-        return await original("SAY Noted the cat.", kind, recorded)
-
-    original = bot.daemon.engine.background
-    bot.daemon.engine.background = background  # type: ignore[method-assign,assignment]
-    await review.run()
-    await bot.shows("🧠 Noted the cat.")
-    bot.telegram.press("Undo")
-    await bot.shows("Memory review undone")
-    assert memory.read_text() == "old" and not (bot.paths.skills / "new").exists()
-    bot.daemon.engine.background = original  # type: ignore[method-assign]
-    await review.run()  # nothing was said since
-    assert len(bot.calls()) == 1
-
-
-async def test_review_that_changes_nothing_is_silent(bot: Harness) -> None:
-    await bot.start()
-    bot.daemon.history.append(Exchange(time.time(), "chat", 0, "codex", "hello", "hi"))
-    await bot.daemon.review.run()
-    assert len(bot.calls()) == 1 and bot.telegram.texts() == []
 
 
 async def test_nightly_updates_only_speak_of_failures(bot: Harness) -> None:
