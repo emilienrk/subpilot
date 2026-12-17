@@ -114,13 +114,14 @@ async def test_transient_error_is_retried_once(bot: Harness) -> None:
     assert len(bot.calls()) == 2
 
 
-async def test_failure_shows_the_output_and_a_retry_button(bot: Harness) -> None:
-    bot.mode("claude", "crash")
-    await bot.start()
+@AGENTS
+async def test_failure_shows_the_output_and_a_retry_button(bot: Harness, agent: str) -> None:
+    bot.mode(agent, "crash")
+    await start_with(bot, agent)
     bot.telegram.say("hello")
     await bot.shows("panic: something broke")
     await bot.idle()
-    bot.mode("claude", "ok")
+    bot.mode(agent, "ok")
     bot.telegram.press("🔁 Retry")
     await bot.shows("ECHO hello")
 

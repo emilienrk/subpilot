@@ -33,6 +33,9 @@ def log(agent: str, prompt: str, session: str | None, **more: object) -> None:
              "cwd": os.getcwd(), **more}
     with (DIRECTORY / "calls.jsonl").open("a") as file:
         file.write(json.dumps(entry) + "\n")
+    if mode(agent) == "crash":
+        print("panic: something broke", flush=True)
+        sys.exit(2)
 
 
 def emit(event: dict) -> None:

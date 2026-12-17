@@ -39,9 +39,6 @@ def main() -> None:
     if mode("claude") == "overloaded" and once("claude-overloaded"):
         emit({"type": "result", "subtype": "success", "is_error": True, "result": "API Error: 529 overloaded"})
         return
-    if mode("claude") == "crash":
-        print("panic: something broke", flush=True)
-        sys.exit(2)
     settings = json.loads(Path(option("--settings")).read_text())
     hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] if settings["hooks"]["PreToolUse"] else "echo {}"
     server = json.loads(Path(option("--mcp-config")).read_text())["mcpServers"]["subpilot"]
