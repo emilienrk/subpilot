@@ -39,8 +39,20 @@ uv run subpilot run          # try it, then stop it with Ctrl+C
 uv run subpilot service      # run it in the background, now and at every boot
 ```
 
-Then, in Telegram: `/login` signs your agents in, and `/init` introduces you. `/update` updates the agents and subpilot, and goes back
-to the previous version when the new one does not start. `/doctor` (or `subpilot doctor`) checks everything.
+Then, in Telegram: `/login` signs your agents in, and `/init` introduces you. `/doctor` (or `subpilot doctor`) checks the
+installation.
+
+## Updates
+
+`/update` updates the installed, enabled CLIs first. As with nightly updates, if a CLI reports a different version,
+subpilot sends it one real request ("Reply with OK"). A successful turn whose answer contains `OK` (case insensitive)
+passes. Failure is reported, not rolled back.
+
+`/update` then updates subpilot itself. In a Git checkout it pulls fast-forward only. If the revision changed, it runs
+`uv sync --inexact --no-dev`, imports the CLI and loads the configuration. If either step fails, it attempts to restore
+the old revision with `git reset --keep` and sync again. Outside a checkout it delegates to `uv tool upgrade subpilot`
+without that check or rollback. After a change it requests a restart under systemd, or asks you to restart manually.
+It does not verify that the new daemon starts or connects to Telegram, or roll back a failed restart.
 
 ## Use
 
