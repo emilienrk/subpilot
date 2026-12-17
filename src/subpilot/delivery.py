@@ -10,7 +10,7 @@ from . import markdown, voice
 from .config import Config
 from .paths import Paths
 from .state import Answer, State
-from .telegram import Telegram, TelegramError
+from .telegram import Refused, Telegram, TelegramError
 
 SILENT = "[SILENT]"
 RETRY_S = 30.0
@@ -65,7 +65,7 @@ class Delivery:
             for answer in list(self._state.outbox):
                 try:
                     await self._send(answer)
-                except (TelegramError, OSError) as error:
+                except TelegramError as error:
                     logger.warning("answer not delivered, will retry: %s", error)
                 else:
                     self._state.outbox.remove(answer)
@@ -78,16 +78,21 @@ class Delivery:
 
     async def _send(self, answer: Answer) -> None:
         while answer.texts:
-            await self._telegram.send(answer.topic, answer.texts[0], answer.reply_to)
+            try:
+                await self._telegram.send(answer.topic, answer.texts[0], answer.reply_to)
+            except Refused as error:
+                self._warn(answer, f"Message not sent: {error}")
             answer.texts.pop(0)
             answer.reply_to = None
             self._state.save()
         while answer.files:
             file = Path(answer.files[0])
-            if file.is_file():
+            try:
+                if not file.is_file():
+                    raise Refused(f"{file} does not exist")
                 await self._telegram.send_file(answer.topic, file)
-            else:
-                await self._telegram.send(answer.topic, f"⚠️ File not sent: {file} does not exist")
+            except (Refused, OSError) as error:
+                self._warn(answer, f"File not sent: {error}")
             answer.files.pop(0)
             self._state.save()
         if answer.speech:
@@ -96,7 +101,15 @@ class Delivery:
             answer.speech = ""
             self._state.save()
         if answer.audio:
-            await self._telegram.send_file(answer.topic, Path(answer.audio), voice=True)
+            try:
+                await self._telegram.send_file(answer.topic, Path(answer.audio), voice=True)
+            except (Refused, OSError) as error:
+                self._warn(answer, f"Voice not sent: {error}")
+
+    def _warn(self, answer: Answer, problem: str) -> None:
+        logger.warning("%s", problem)
+        if not answer.texts or not answer.texts[0].startswith("⚠️ Message not sent:"):
+            self.answer(answer.topic, f"⚠️ {problem}")
 
     async def file(self, topic: int, file: Path) -> str:
         """Send one file. A failure is told to the user, and returned."""

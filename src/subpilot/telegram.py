@@ -29,6 +29,10 @@ class TelegramError(Exception):
     """Telegram refused a request or could not be reached. The message never holds the token."""
 
 
+class Refused(TelegramError):
+    """Sending the same request again will not help."""
+
+
 class Telegram:
     def __init__(self, token: str, chat_id: int, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._token = token
@@ -56,12 +60,17 @@ class Telegram:
                     raise TelegramError(self._scrub(f"{method}: {error!r}")) from None
                 await asyncio.sleep(min(60, 2 ** attempt))
                 continue
-            except (httpx.HTTPError, ValueError) as error:
+            except httpx.HTTPError as error:
                 raise TelegramError(self._scrub(f"{method}: {error!r}")) from None
+            except ValueError as error:
+                raise Refused(self._scrub(f"{method}: {error!r}")) from None
             if answer.get("ok"):
                 return answer.get("result")
             wait = (answer.get("parameters") or {}).get("retry_after")
-            if answer.get("error_code", 0) >= 500 and attempt < _SERVER_ERROR_RETRIES:
+            code = answer.get("error_code", 0)
+            if code != 429 and not 500 <= code < 600:
+                raise Refused(self._scrub(f"{method}: {answer.get('description')}"))
+            if code >= 500 and attempt < _SERVER_ERROR_RETRIES:
                 wait = 2 ** attempt
             if wait is None or attempt == attempts - 1:
                 raise TelegramError(self._scrub(f"{method}: {answer.get('description')}"))
@@ -71,14 +80,20 @@ class Telegram:
     async def _post(self, method: str, data: dict[str, str], files: dict[str, Path] | None, http_timeout: float) -> Any:
         url = f"{API}/bot{self._token}/{method}"
         if not files:
-            return (await self._http.post(url, data=data, timeout=http_timeout)).json()
+            return self._response(await self._http.post(url, data=data, timeout=http_timeout))
         opened = {field: (path.name, path.open("rb"), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
                   for field, path in files.items()}
         try:
-            return (await self._http.post(url, data=data, files=opened, timeout=600)).json()
+            return self._response(await self._http.post(url, data=data, files=opened, timeout=600))
         finally:
             for _, file, _ in opened.values():
                 file.close()
+
+    def _response(self, response: httpx.Response) -> Any:
+        try:
+            return response.json()
+        except ValueError:
+            return {"ok": False, "error_code": response.status_code, "description": response.reason_phrase}
 
     def _scrub(self, text: str) -> str:
         return text.replace(self._token, "<token>")
@@ -118,7 +133,7 @@ class Telegram:
             return await self.call(method, text=markdown.to_html(text), parse_mode="HTML", link_preview_options=preview,
                                    **params)
         except TelegramError as error:
-            if "thread not found" in str(error):  # the topic was deleted: use the main chat
+            if "thread not found" in str(error) and params.get("message_thread_id"):
                 return await self._with_fallback(method, text, **{**params, "message_thread_id": None})
             if "parse entities" not in str(error) and "too long" not in str(error):
                 raise
@@ -131,14 +146,14 @@ class Telegram:
         """Send a file in its natural form (photo, video, audio), or as a document when Telegram refuses that."""
         size = path.stat().st_size
         if size > _MAX_UPLOAD:
-            raise TelegramError(f"{path.name} is over Telegram's limit of 50 MB")
+            raise Refused(f"{path.name} is over Telegram's limit of 50 MB")
         kind = "Voice" if voice else _SENDERS.get(path.suffix.lower(), "Document")
         if kind == "Photo" and size > _MAX_PHOTO:
             kind = "Document"
         target = self._target(topic, reply_to)
         try:
             await self.call(f"send{kind}", files={kind.lower(): path}, **target)
-        except TelegramError:
+        except Refused:
             if kind == "Document":
                 raise
             await self.call("sendDocument", files={"document": path}, **target)

@@ -121,6 +121,17 @@ async def test_last_run_distinguishes_silence_and_failure(bot: Harness) -> None:
     assert "claude · failed · delivered" in bot.daemon.task_runs.list_card().text
 
 
+async def test_task_with_oversized_attachment_finishes_delivery(bot: Harness) -> None:
+    await bot.start()
+    file = bot.paths.out / "report.pdf"
+    with file.open("wb") as stream:
+        stream.truncate(51 * 1024 * 1024)
+    bot.daemon.scheduler.start(add(bot, f"SAY Report\\nMEDIA:{file}"))
+    await bot.shows("report.pdf is over Telegram")
+    assert "succeeded · delivered" in bot.daemon.task_runs.list_card().text
+    assert not bot.daemon.state.outbox and len(bot.calls()) == 1
+
+
 async def test_missed_run_happens_once_at_startup(bot: Harness) -> None:
     await bot.start()
     recurring = add(bot, "SAY recurring")
