@@ -1,8 +1,8 @@
 # subpilot
 
 Turn the CLI agents you already pay for into one personal assistant on Telegram: Claude Code, Antigravity (`agy`), opencode
-and Codex. subpilot is a small self-hosted daemon. It runs the official CLIs, logged in on your machine with your own
-subscriptions: no API key, no token extraction, no proxy.
+and Codex. subpilot is a small self-hosted daemon. It runs the official CLIs on your machine with your own subscriptions:
+no API key, no token extraction, no proxy.
 
 The agents already browse, code, run commands and use skills. subpilot adds what they lack:
 
@@ -15,7 +15,8 @@ The agents already browse, code, run commands and use skills. subpilot adds what
 
 ## Install
 
-You need Linux, [uv](https://docs.astral.sh/uv/), Python 3.11 or later, and at least one of the CLIs, installed and logged in.
+You need Linux, [uv](https://docs.astral.sh/uv/), Python 3.11 or later, and at least one of the CLIs. Sign them in on the machine, or
+later from Telegram with `/login`. Give subpilot a bot of its own: two programs cannot share one.
 
 ```bash
 git clone https://github.com/emilienrk/subpilot && cd subpilot
@@ -25,12 +26,13 @@ uv run subpilot run          # try it, then stop it with Ctrl+C
 uv run subpilot service      # write the systemd user unit, and print the commands that start it
 ```
 
+`setup` also reads its two answers from a pipe: `printf '%s\n' "$TOKEN" "$USER_ID" | uv run subpilot setup`.
 `uv run subpilot doctor` (or `/doctor`) checks everything. Send `/init` to your bot to introduce yourself.
 
 ## Use
 
 `/help` lists the commands. The main ones: `/backend`, `/model`, `/effort`, `/new`, `/conv`, `/stop`, `/retry`, `/btw` (a side
-question during a turn), `/tasks`, `/verbose`, `/status`, `/update`. Skills and the agent's own work commands (`/compact`,
+question during a turn), `/tasks`, `/verbose`, `/status`, `/login`, `/update`. Skills and the agent's own work commands (`/compact`,
 `/code_review`, `/goal`…) are in the menu too. Commands that configure a single agent are refused: subpilot is the only place
 where settings live, and it never touches the agents' own configuration.
 
@@ -98,6 +100,7 @@ curl -H "X-Subpilot-Secret: $WEBHOOK_SECRET" -d '{"status": "down"}' http://127.
 - Approvals are a safety net against mistakes, not a sandbox: they recognize commands by their text, and a script can hide one.
   Blocking was checked with the real Claude Code, opencode and Codex. It is not confirmed for Antigravity, whose hooks let the
   command through when they fail.
+- `/login` runs the CLI's own login command. Only its link and a one-time code go through the chat, never a credential.
 - `TELEGRAM_*`, `ANTHROPIC_*` and `*_API_KEY` variables are removed from the agents' environment.
 
 ## Development

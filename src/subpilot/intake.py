@@ -1,6 +1,7 @@
 """Telegram updates in: the allowlist, albums grouped into one message, and files downloaded to inbox/."""
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
@@ -88,13 +89,19 @@ class Intake:
         message = Message(_topic(first), first.get("message_id"), "\n".join(text for text in texts if text),
                           quoted=_quoted(first))
         for part in parts:
-            if photo := part.get("photo"):
-                message.files.append(await self._download(photo[-1], ".jpg"))
-            elif voice := part.get("voice"):
-                message.voices.append(await self._download(voice, ".ogg"))
-            elif kind := next((kind for kind in _FILES if part.get(kind)), None):
-                message.files.append(await self._download(part[kind], ".mp4" if kind == "video_note" else ""))
+            await self._save_media(part, message.files, message.voices)
+        if original := first.get("reply_to_message"):
+            with contextlib.suppress(TelegramError):  # too big, maybe: the message itself still counts
+                await self._save_media(original, message.files, message.files)
         return message
+
+    async def _save_media(self, part: dict[str, Any], files: list[str], voices: list[str]) -> None:
+        if photo := part.get("photo"):
+            files.append(await self._download(photo[-1], ".jpg"))
+        elif voice := part.get("voice"):
+            voices.append(await self._download(voice, ".ogg"))
+        elif kind := next((kind for kind in _FILES if part.get(kind)), None):
+            files.append(await self._download(part[kind], ".mp4" if kind == "video_note" else ""))
 
     async def _download(self, file: dict[str, Any], suffix: str) -> str:
         """Save a file under a safe, unique name. Raises TelegramError (bots cannot read files over 20 MB)."""

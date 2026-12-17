@@ -35,6 +35,21 @@ async def test_reply_quotes_the_message(bot: Harness) -> None:
     assert '[Replying to: "The server is down"]\nwhy?' in bot.calls()[0]["prompt"]
 
 
+async def test_reply_to_a_photo_brings_the_photo(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("what is this?", reply_to_message={"photo": [bot.telegram.file(b"pixels")]})
+    await bot.shows("ECHO - ")
+    prompt = bot.calls()[0]["prompt"]
+    assert "what is this?" in prompt and Path(prompt.splitlines()[-1][2:]).read_bytes() == b"pixels"
+
+
+async def test_server_errors_of_telegram_are_retried(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.server_errors = 1
+    await bot.daemon.telegram.send(0, "hello")
+    assert bot.telegram.texts() == ["hello"] and bot.telegram.server_errors == 0
+
+
 async def test_unreadable_message(bot: Harness) -> None:
     await bot.start()
     bot.telegram.say(poll={"question": "?"})
@@ -168,7 +183,7 @@ async def test_forwarded_commands_and_skills(bot: Harness) -> None:
     await bot.shows("ECHO Use the skill morning-news. today")
 
 
-@pytest.mark.parametrize("command", ["/config", "/permissions", "/memory", "/login", "/schedule"])
+@pytest.mark.parametrize("command", ["/config", "/permissions", "/memory", "/plugin", "/schedule"])
 async def test_settings_of_the_agents_are_refused(bot: Harness, command: str) -> None:
     await bot.start()
     bot.telegram.say(command)

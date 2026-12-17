@@ -19,6 +19,7 @@ class FakeTelegram(httpx.AsyncBaseTransport):
         self.messages: dict[int, dict[str, Any]] = {}  # what the chat shows, by message id
         self.files: dict[str, bytes] = {}
         self.refuse_html = False
+        self.server_errors = 0  # how many messages to fail
         self._updates: list[dict[str, Any]] = []
         self._next_id = 100
         self._changed = asyncio.Event()
@@ -86,6 +87,9 @@ class FakeTelegram(httpx.AsyncBaseTransport):
         if method == "getUpdates":
             return self._reply(request, await self._poll(params["offset"]))
         self.calls.append((method, params))
+        if self.server_errors and method == "sendMessage":
+            self.server_errors -= 1
+            return httpx.Response(502, json={"ok": False, "error_code": 502, "description": "Bad Gateway"})
         if self.refuse_html and params.get("parse_mode") == "HTML":
             return httpx.Response(400, json={"ok": False, "description": "Bad Request: can't parse entities"})
         return self._reply(request, self._act(method, params))

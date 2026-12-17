@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 API = "https://api.telegram.org"
 POLL_S = 50
 _PATIENT = 20  # attempts when Telegram is unreachable: an outage of a quarter of an hour must not lose an answer
+_SERVER_ERROR_RETRIES = 3
 _MAX_UPLOAD = 50 * 1024 * 1024
 _MAX_PHOTO = 10 * 1024 * 1024
 _SENDERS = {".jpg": "Photo", ".jpeg": "Photo", ".png": "Photo", ".webp": "Photo", ".gif": "Animation",
@@ -60,6 +61,8 @@ class Telegram:
             if answer.get("ok"):
                 return answer.get("result")
             wait = (answer.get("parameters") or {}).get("retry_after")
+            if answer.get("error_code", 0) >= 500 and attempt < _SERVER_ERROR_RETRIES:
+                wait = 2 ** attempt
             if wait is None or attempt == attempts - 1:
                 raise TelegramError(self._scrub(f"{method}: {answer.get('description')}"))
             await asyncio.sleep(float(wait))
