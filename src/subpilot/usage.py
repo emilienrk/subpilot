@@ -49,12 +49,12 @@ class Context:
     def describe(self) -> str:
         if self.tokens is None:
             return "Occupancy unavailable"
-        note = " · estimate" if self.estimated else ""
+        prefix = "≈ " if self.estimated else ""
         if not self.limit:
-            return f"{self.tokens:,} tokens{note}\nWindow size unavailable"
+            return f"{prefix}{self.tokens:,} tokens"
         progress = meter(100 * self.tokens / self.limit)
         free = max(0, self.limit - self.tokens)
-        return f"{progress}{note}\n{self.tokens:,} / {self.limit:,} tokens · {free:,} free"
+        return f"{progress}\n{prefix}{free:,} tokens free"
 
 
 def count(value: object) -> int | None:

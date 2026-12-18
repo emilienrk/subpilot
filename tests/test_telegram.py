@@ -337,8 +337,8 @@ async def test_settings_of_the_agents_are_refused(bot: Harness, command: str) ->
 
 
 @pytest.mark.parametrize(("agent", "tokens", "percent"), [
-    ("claude", "2,000 / 8,000", "25%"), ("agy", "3,500 tokens", ""),
-    ("opencode", "12,000 / 24,000", "50%"), ("codex", "9,000 / 10,000", "90%")])
+    ("claude", "≈ 6,000 tokens free", "25%"), ("agy", "≈ 3,500 tokens", ""),
+    ("opencode", "12,000 tokens free", "50%"), ("codex", "1,000 tokens free", "90%")])
 async def test_context_is_scoped_to_the_topic_and_agent(bot: Harness, monkeypatch: pytest.MonkeyPatch,
                                                       agent: str, tokens: str, percent: str) -> None:
     bot.configure(default_backend=agent)
@@ -359,8 +359,12 @@ async def test_context_is_scoped_to_the_topic_and_agent(bot: Harness, monkeypatc
     await bot.start()
     bot.telegram.say("/context", topic=2)
     text = await bot.shows("Context", topic=2, timeout=3)
-    assert tokens in text
-    assert percent in text if percent else "%" not in text and "estimate" in text
+    details = text.splitlines()[1:]
+    assert details[-1] == tokens
+    if percent:
+        assert len(details) == 2 and percent in details[0]
+    else:
+        assert details == [tokens]
     assert ("Compact" in bot.telegram.labels()) == (agent in ("agy", "claude"))
     bot.telegram.say("/context", topic=3)
     await bot.shows("No session", topic=3)
@@ -376,7 +380,7 @@ async def test_context_uses_only_the_last_step_when_opencode_has_no_api(bot: Har
     bot.telegram.say("hello")
     await bot.shows("ECHO hello")
     bot.telegram.say("/context")
-    text = await bot.shows("15 tokens · estimate")
+    text = await bot.shows("≈ 15 tokens")
     assert "%" not in text and len(bot.calls()) == 1
 
 

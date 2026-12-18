@@ -40,7 +40,8 @@ are listed and the chosen level is unavailable or unset, subpilot uses medium wh
 - With Telegram topics, each topic has its own conversation.
 - `/context` shows the active agent's context in this topic without asking the model. It uses Codex's last
   recorded request, opencode's session measurement, or an estimate from the last model step (including Claude
-  and Antigravity). No percentage is shown without a window size. **Compact** is offered only for agents with
+  and Antigravity). The bar shows the percentage used, with free tokens below. Without a window size, only
+  the token count is shown. `≈` marks estimates. **Compact** is offered only for agents with
   native compaction (Claude and Antigravity). **New conversation** works like `/new`.
 - When a quota runs out in the chat, buttons offer the other agents.
 - `/usage` shows the percentage **used** and local reset times for installed agents. Refresh updates the same card.
