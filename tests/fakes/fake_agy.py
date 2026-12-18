@@ -37,6 +37,11 @@ def main() -> None:
             return
         if mode("agy") == "empty":
             return
+        if mode("agy") == "variants":
+            print("gemini-test-high\tGemini Test (High)\ngemini-test-low\tGemini Test (Low)")
+            print("gemini-plus-xhigh\tGemini Plus (Extra High)\ngemini-plus-medium\tGemini Plus (Medium)")
+            print("gemini-next-low\norchestrator\tOrchestrator")
+            return
         print("gemini-3.8-flash-high\tGemini 3.8 Flash (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)")
         return
     if arguments[:1] == ["usage"]:

@@ -454,7 +454,7 @@ async def test_information_commands(bot: Harness) -> None:
 
 @pytest.mark.parametrize(("agent", "labels", "chosen"), [
     ("claude", ["default", "Opus 5.5", "Opus 5"], "claude-opus-5"), ("codex", ["default", "GPT X"], "gpt-x"),
-    ("agy", ["default", "Gemini 3.8 Flash (High)", "Gemini 3.8 Flash (Low)"], "gemini-3.8-flash-low")])
+    ("agy", ["default", "Gemini 3.8 Flash"], "gemini-3.8-flash")])
 async def test_models_come_from_the_cli(bot: Harness, agent: str, labels: list[str], chosen: str) -> None:
     bot.configure(default_backend=agent)
     await bot.start()
@@ -464,6 +464,28 @@ async def test_models_come_from_the_cli(bot: Harness, agent: str, labels: list[s
     bot.telegram.press(labels[-1])
     await bot.shows(f"model: {chosen}")
     assert not bot.calls()
+
+
+async def test_agy_groups_variants_before_the_menu_limit_and_applies_effort(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("subpilot.commands._MODEL_BUTTONS", 4)
+    bot.configure(default_backend="agy", backends={"agy": {"model": "gemini-test-high"}})
+    bot.mode("agy", "variants")
+    await bot.start()
+    bot.telegram.say("/model")
+    assert await bot.shows("model: gemini-test") == "Antigravity's model: gemini-test"
+    assert bot.telegram.labels() == ["default", "Gemini Plus", "Gemini Test", "gemini-next", "Orchestrator"]
+    bot.telegram.press("Gemini Plus")
+    await bot.shows("model: gemini-plus")
+    bot.telegram.say("/effort xhigh")
+    bot.telegram.say("first")
+    await bot.shows("ECHO first")
+    await bot.idle()
+    bot.telegram.say("/effort default")
+    bot.telegram.say("second")
+    await bot.shows("ECHO second")
+    args = [call["args"] for call in bot.calls()]
+    assert [a[a.index("--model") + 1] for a in args] == ["gemini-plus-xhigh", "gemini-plus-medium"]
+    assert all("--effort" not in a for a in args)
 
 
 async def test_agy_model_columns_and_last_good_menu(bot: Harness) -> None:
@@ -489,8 +511,8 @@ async def test_agy_model_suggestions_do_not_restrict_manual_selection(bot: Harne
     bot.telegram.say("/model")
     await bot.shows("model: its default")
     assert len(bot.telegram.labels()) == 4
-    bot.telegram.press("Gemini 4 Hydrogen (High)")
-    await bot.shows("model: gemini-4-hydrogen-high")
+    bot.telegram.press("Gemini 4 Hydrogen")
+    assert await bot.shows("model: gemini-4-hydrogen") == "Antigravity's model: gemini-4-hydrogen"
     bot.telegram.say("/model gemini-new")
     await bot.shows("model: gemini-new")
 

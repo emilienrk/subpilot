@@ -201,22 +201,26 @@ class Commands:
     async def _model(self, message: Message, arguments: str) -> None:
         backend = self._active()
 
+        def current() -> str:
+            model = self._state.model_for(backend.name)
+            return f"{backend.label}'s model: {backend.model_name(model) if model else 'its default'}"
+
         async def set_model(name: str) -> Card:
             if name == "default":
                 self._state.models.pop(backend.name, None)
             else:
                 self._state.models[backend.name] = name
             self._state.save()
-            return Card(f"{backend.label}'s model: {self._state.model_for(backend.name) or 'its default'}")
+            return Card(current())
 
         async def offer() -> None:
             known = await backend.models()
-            title = f"{backend.label}'s model: {self._state.model_for(backend.name) or 'its default'}"
+            title = current()
+            choices = backend.model_choices(known or backend.last_models or backend.suggestions)
             if not known and (backend.last_models or backend.suggestions):
                 title += "\nLast known models." if backend.last_models else "\nSuggestions (availability may vary)."
-            if len(known) > _MODEL_BUTTONS or not known:
+            if len(choices) > _MODEL_BUTTONS or not known:
                 title += "\n/model <name> sets any other one."
-            choices = known or backend.last_models or backend.suggestions
             names = {"default": "default", **dict(list(choices.items())[:_MODEL_BUTTONS])}
             await self._choose(message, "", title, names, set_model)
 
@@ -319,7 +323,7 @@ class Commands:
                 await self._say(message, "Session changed. Send /context again.")
                 return
             context = live or session.context
-            model = context.model or session.context.model or "default model"
+            model = agent.model_name(context.model or session.context.model or "default model")
             row = [Button("New conversation", new)]
             if "compact" in agent.forwarded:
                 row.insert(0, Button("Compact", compact))
@@ -331,7 +335,7 @@ class Commands:
         backend = self._active()
         conversation = self._state.topic(message.topic).current
         session = conversation.sessions.get(backend.name)
-        model = self._state.model_for(backend.name) or "default model"
+        model = backend.model_name(self._state.model_for(backend.name) or "default model")
         engine, turn = self._engine, self._engine.current
         tasks = self._task_runs.scheduler.tasks
         lines = [

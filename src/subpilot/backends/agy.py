@@ -13,6 +13,7 @@ _MAX_ARGUMENT = 100_000  # bytes: Linux limits one argument to 128 KiB
 
 # Some model ids carry the effort (gemini-3.8-flash-high), and --effort conflicts with those.
 _EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
+_EFFORT_LABEL = re.compile(r"[\s-]+\(?(?:low|medium|high|xhigh|max|extra(?:[ -]high)?)\)?$", re.I)
 # Google out of capacity for a model, or an answer blocked by its filter: agy then reports the following turns of the
 # conversation as failed with that same error, although their answer is there.
 _STALE_ERROR = re.compile(r"No capacity available|blocked by content safety filters", re.I)
@@ -61,11 +62,32 @@ class Agy(Backend):
             return [*arguments, "--input-format", "stream-json"], line
         return [*arguments, f"-p={prompt}"], None
 
+    def model_name(self, name: str) -> str:
+        return _EFFORT_SUFFIX.sub("", name)
+
+    def model_choices(self, models: dict[str, str]) -> dict[str, str]:
+        choices: dict[str, str] = {}
+        for name, label in models.items():
+            family = self.model_name(name)
+            choices.setdefault(family, _EFFORT_LABEL.sub("", label) if family != name else label)
+        return dict(sorted(choices.items(), key=lambda item: item[1].casefold()))
+
     async def _model_and_effort(self, model: str | None, effort: str | None) -> tuple[str | None, str | None]:
-        if not model or not effort or not _EFFORT_SUFFIX.search(model):
+        if not model:
             return model, effort
-        sibling = _EFFORT_SUFFIX.sub(f"-{effort}", model)
-        return (sibling if sibling in await self.models() else model), None
+        family = self.model_name(model)
+        if family != model and not effort:
+            return model, None
+        models = await self.models() or self.last_models or self.suggestions
+        variants = [name for name in models if name != family and self.model_name(name) == family]
+        if effort and f"{family}-{effort}" in variants:
+            return f"{family}-{effort}", None
+        if family != model:
+            return model, None
+        if not variants or family in models:
+            return model, effort
+        medium = f"{family}-medium"
+        return (medium if medium in variants else variants[0]), None
 
     def on_event(self, run: Run, event: dict[str, Any]) -> None:
         kind = event.get("event")

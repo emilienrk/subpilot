@@ -131,10 +131,17 @@ class Backend(ABC):
     async def list_models(self) -> dict[str, str]:
         """Ask the CLI. Empty when it gives no list."""
 
+    def model_name(self, name: str) -> str:
+        """The model without any separate settings encoded in its CLI id."""
+        return name
+
+    def model_choices(self, models: dict[str, str]) -> dict[str, str]:
+        return models
+
     async def knows_model(self, name: str) -> bool:
         """False only when the CLI lists its models and this one is not there."""
         known = await self.models()
-        return not known or name.partition("#")[0] in known
+        return not known or name.partition("#")[0] in known or name in self.model_choices(known)
 
     @abstractmethod
     async def usage(self, reported: Any) -> list[Window]:

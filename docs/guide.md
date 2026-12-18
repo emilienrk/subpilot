@@ -31,6 +31,8 @@ the selection (or skip). Then pick the first agent with the arrows and Enter. On
 the agents that are not signed in, and `/model` lists the models that the agent offers now. Run `subpilot setup` again to install
 another agent. If a model list is unavailable, `/model` shows the last list seen since startup, or three suggestions
 for Antigravity. These are not guaranteed to be available on your plan. You can still use `/model <name>`.
+Antigravity shows one button per model. Choose the reasoning level separately with `/effort`. If only variants
+are listed and the chosen level is unavailable or unset, subpilot uses medium when offered, otherwise the first variant.
 
 - A conversation is shared by all the agents. The one you switch to receives the messages that it missed, without a summary. When
   they are too long, it gets the latest ones and a file with the whole conversation.
