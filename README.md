@@ -40,10 +40,10 @@ Then, in Telegram: `/login` signs your agents in, `/init` introduces you, and yo
 | | |
 |---|---|
 | `/backend` `/model` `/effort` | Choose who answers, and how |
-| `/new` `/conv` | Start a conversation, or go back to an old one |
+| `/context` `/new` `/conv` | Check context, start a conversation or resume an old one |
 | `/stop` `/retry` `/btw` | Stop, run again, or ask a side question |
 | `/tasks` `/memory` `/skills` | See and change what it does and knows |
-| `/status` `/login` `/update` `/doctor` | Look after it |
+| `/usage` `/status` `/login` `/update` `/doctor` | Check subscriptions and look after it |
 
 `/help` lists them all, with the agent's own commands.
 

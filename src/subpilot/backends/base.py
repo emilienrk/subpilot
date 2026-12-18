@@ -13,6 +13,7 @@ from ..config import Config
 from ..paths import Paths
 from ..process import agent_environment, capture
 from ..run import Failure, Run
+from ..usage import Context, Window
 
 _PARAMETERS = ("command", "CommandLine", "file_path", "filePath", "AbsolutePath", "TargetFile", "url", "Url", "query",
                "Query", "pattern", "Pattern", "path", "SearchPath", "DirectoryPath", "name", "skill", "description",
@@ -135,9 +136,13 @@ class Backend(ABC):
         known = await self.models()
         return not known or name.partition("#")[0] in known
 
-    async def usage(self, reported: Any) -> str:
-        """The remaining quota in one or more lines, or "". `reported` is what the last turn's events said."""
-        return ""
+    @abstractmethod
+    async def usage(self, reported: Any) -> list[Window]:
+        """Subscription limits from the CLI, or its last turn for event-only agents."""
+
+    async def context(self, session: str) -> Context | None:
+        """Session measurement, when available independently of turn events."""
+        return None
 
 
 def describe(tool: object, parameters: object) -> str:

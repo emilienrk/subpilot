@@ -65,4 +65,7 @@ async def capture(command: list[str], env: dict[str, str] | None = None, cwd: Pa
     except TimeoutError:
         await stop_group(process)
         return 124, f"no answer in {timeout:.0f} s"
+    except asyncio.CancelledError:
+        await stop_group(process)
+        raise
     return process.returncode or 0, output.decode(errors="replace").strip()

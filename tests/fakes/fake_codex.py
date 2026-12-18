@@ -23,6 +23,18 @@ def main() -> None:
         if mode("codex") == "update-waits":
             pause_for(60)
         return
+    if arguments == ["app-server"]:
+        hello = json.loads(sys.stdin.readline())
+        assert hello["method"] == "initialize"
+        emit({"id": hello["id"], "result": {}})
+        assert json.loads(sys.stdin.readline())["method"] == "initialized"
+        request = json.loads(sys.stdin.readline())
+        assert request["method"] == "account/rateLimits/read"
+        emit({"method": "account/updated"})
+        emit({"id": request["id"], "result": {"rateLimits": {
+            "primary": {"usedPercent": 68, "windowDurationMins": 300, "resetsAt": 1893456000},
+            "secondary": {"usedPercent": 0, "windowDurationMins": 10080}}}})
+        return
     if arguments == ["debug", "models"]:
         print("WARNING: proceeding {anyway}")
         print(json.dumps({"models": [{"slug": "gpt-x", "display_name": "GPT X", "visibility": "list"},

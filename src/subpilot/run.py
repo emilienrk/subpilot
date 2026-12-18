@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .process import signal_group, stop_group, wait_exit
+from .usage import Context
 
 if TYPE_CHECKING:
     from .backends.base import Backend
@@ -62,6 +63,7 @@ class Run:
     result: Result | None = None
     settled: bool = False  # the result is in, and nothing says that more is coming
     usage: Any = None
+    context: Context = field(default_factory=Context)
     compacted: bool = False  # the CLI summarized its session
     noise: list[str] = field(default_factory=list)
 

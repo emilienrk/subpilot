@@ -40,6 +40,9 @@ def main() -> None:
         print("gemini-3.8-flash-high\tGemini 3.8 Flash (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)")
         return
     if arguments[:1] == ["usage"]:
+        if mode("agy") == "bad-usage":
+            print('{"groups": [{"name": "Gemini", "buckets": [{"window": "weekly"}]}]}')
+            return
         print(json.dumps({"command": {"data": {"groups": [
             {"name": "Gemini", "buckets": [{"window": "weekly", "remaining_fraction": 0.73}]}]}}}))
         return
@@ -81,7 +84,7 @@ def main() -> None:
         pause_for(20)  # more work after that action: a new message pauses it there
     server = json.loads(Path(".agents/mcp_config.json").read_text())["mcpServers"]["subpilot"]
     text = answer(prompt, server)
-    step(3, "agent_response", text_delta=text)
+    step(3, "agent_response", text_delta=text, usage={"input_tokens": 3000, "output_tokens": 500, "cache_read_tokens": 2000})
     result(conversation, text)
 
 

@@ -251,7 +251,11 @@ class Engine:
         self.current = None
         if turn.ok and backend.name in conversation.sessions:
             # What the agent read or wrote during the turn is known to it.
-            conversation.sessions[backend.name].seen = self._workspace.memory_digests()
+            current = conversation.sessions[backend.name]
+            current.seen = self._workspace.memory_digests()
+            current.context = turn.run.context
+            if not current.context.model:
+                current.context.model = turn.model or ""
         typed = {str(m.message_id): m.text for m in messages if m.typed and m.message_id and m.text.strip()}
         conversation.last_activity = time.time()
         self._record(turn, "chat", "\n\n".join([text, *self._joined_texts]), typed)
@@ -270,8 +274,8 @@ class Engine:
             await turn.execute()
         finally:
             del self.turns[turn.id]
-        if turn.run.usage is not None:
-            self._state.usage[turn.backend.name] = turn.run.usage
+        if isinstance(turn.run.usage, dict):
+            self._state.usage[turn.backend.name] = {**turn.run.usage, "observed_at": time.time()}
             self._state.save()
 
     def _context(self, backend: str, conversation: Conversation) -> list[str]:

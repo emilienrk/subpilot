@@ -137,12 +137,13 @@ async def test_slow_lists_do_not_hold_the_next_message(bot: Harness, monkeypatch
 
     monkeypatch.setattr(bot.daemon.engine.backends["claude"], "models", slow)
     monkeypatch.setattr(bot.daemon.engine.backends["claude"], "usage", slow)
-    for text in ("/model", "/status", "hello"):
+    for text in ("/model", "/status", "/usage", "hello"):
         bot.telegram.say(text)
     await bot.shows("ECHO hello")
     release.set()
     await bot.shows("model: its default")
     await bot.shows("default model")
+    await bot.shows("Usage")
 
 
 async def test_reply_quotes_the_message(bot: Harness) -> None:
@@ -333,6 +334,99 @@ async def test_settings_of_the_agents_are_refused(bot: Harness, command: str) ->
     bot.telegram.say(command)
     await bot.shows(f"{command} is not available")
     assert bot.calls() == []
+
+
+@pytest.mark.parametrize(("agent", "tokens", "percent"), [
+    ("claude", "2,000 / 8,000", "25%"), ("agy", "3,500 tokens", ""),
+    ("opencode", "12,000 / 24,000", "50%"), ("codex", "9,000 / 10,000", "90%")])
+async def test_context_is_scoped_to_the_topic_and_agent(bot: Harness, monkeypatch: pytest.MonkeyPatch,
+                                                      agent: str, tokens: str, percent: str) -> None:
+    bot.configure(default_backend=agent)
+    monkeypatch.setenv("CODEX_HOME", str(bot.paths.home))
+    await bot.start()
+    bot.telegram.say("hi", topic=2)
+    await bot.shows("ECHO hi")
+    await bot.idle()
+    if agent == "codex":
+        session = bot.daemon.state.topic(2).current.sessions[agent].id
+        directory = bot.paths.home / "sessions/2026/12/18"
+        directory.mkdir(parents=True)
+        (directory / f"rollout-date-{session}.jsonl").write_text(json.dumps({
+            "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "model_context_window": 10000, "last_token_usage": {"total_tokens": 9000},
+                "total_token_usage": {"total_tokens": 50000}}}}) + "\n")
+    await bot.stop()
+    await bot.start()
+    bot.telegram.say("/context", topic=2)
+    text = await bot.shows("Context", topic=2, timeout=3)
+    assert tokens in text
+    assert percent in text if percent else "%" not in text and "estimate" in text
+    assert ("Compact" in bot.telegram.labels()) == (agent in ("agy", "claude"))
+    bot.telegram.say("/context", topic=3)
+    await bot.shows("No session", topic=3)
+    bot.telegram.press("New conversation")
+    await bot.until(lambda: not bot.daemon.state.topic(2).current.sessions)
+    assert len(bot.calls()) == 1
+
+
+async def test_context_uses_only_the_last_step_when_opencode_has_no_api(bot: Harness) -> None:
+    bot.configure(default_backend="opencode")
+    bot.mode("opencode", "no-context")
+    await bot.start()
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+    bot.telegram.say("/context")
+    text = await bot.shows("15 tokens · estimate")
+    assert "%" not in text and len(bot.calls()) == 1
+
+
+async def test_context_ignores_buttons_for_a_previous_agent(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("hi")
+    await bot.shows("ECHO hi")
+    bot.telegram.say("/context")
+    await bot.shows("Context", timeout=3)
+    bot.telegram.say("/backend agy")
+    await bot.shows("Antigravity answers")
+    bot.telegram.press("Compact")
+    await bot.shows("Session changed")
+    assert len(bot.calls()) == 1
+
+
+async def test_context_compact_is_native_and_clears_the_old_estimate(bot: Harness) -> None:
+    bot.configure(default_backend="agy")
+    await bot.start()
+    bot.telegram.say("hi")
+    await bot.shows("ECHO hi")
+    bot.telegram.say("/context")
+    await bot.shows("Context", timeout=3)
+    bot.telegram.press("Compact")
+    await bot.shows("Conversation compacted.")
+    assert bot.calls()[-1]["prompt"] == "/compact"
+    bot.telegram.say("/context")
+    await bot.shows("Occupancy unavailable")
+
+
+async def test_usage_shows_used_quota_and_refreshes_in_place(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("hi")
+    await bot.shows("ECHO hi")
+    await bot.idle()
+    await bot.stop()
+    await bot.start()
+    bot.telegram.say("/usage", topic=3)
+    text = await bot.shows("Usage", topic=3, timeout=3)
+    assert all(label in text for label in ("Claude", "Antigravity", "opencode", "Codex", "last report"))
+    assert all(percent in text for percent in ("42%", "27%", "35%", "68%", " 0%"))
+    assert text.count("01:00") == 3 and "███████░░░" in text
+    previous = list(bot.telegram.messages)
+    bot.mode("agy", "bad-usage")
+    bot.mode("opencode", "no-go")
+    bot.telegram.press("↻ Refresh")
+    updated = await bot.shows("Quota unavailable", topic=3)
+    assert updated.count("Quota unavailable") == 2 and "68%" in updated and "100%" not in updated
+    assert list(bot.telegram.messages) == previous and "↻ Refresh" in bot.telegram.labels()
+    assert len(bot.calls()) == 1
 
 
 async def test_information_commands(bot: Harness) -> None:

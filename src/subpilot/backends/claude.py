@@ -4,11 +4,11 @@ import contextlib
 import json
 import os
 import re
-from datetime import datetime
 from typing import Any, ClassVar
 
 from ..agent_files import claude_mcp_config, claude_settings
 from ..run import Failure, Run
+from ..usage import Context, Window, count
 from .base import Backend, describe
 
 # Tools that need a person in front of the terminal, or that die with the process.
@@ -65,6 +65,7 @@ class Claude(Backend):
             run.settled = False  # a message sent at the very end of a turn gets a turn of its own
         elif kind == "system" and event.get("subtype") == "compact_boundary":
             run.compacted = True
+            run.context = Context()
         elif kind == "stream_event" and not event.get("parent_tool_use_id"):
             inner = event.get("event") or {}
             if inner.get("type") == "message_start":
@@ -73,6 +74,13 @@ class Claude(Backend):
             elif (inner.get("delta") or {}).get("type") == "text_delta":
                 run.add_text(inner["delta"].get("text", ""))
         elif kind == "assistant":
+            if not event.get("parent_tool_use_id"):
+                message = event.get("message") or {}
+                usage = message.get("usage")
+                if isinstance(usage, dict) and count(usage.get("input_tokens")) is not None:
+                    keys = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
+                    tokens = sum(count(usage.get(key)) or 0 for key in keys)
+                    run.context = Context(str(message.get("model") or ""), tokens, estimated=True)
             for block in _blocks(event, "tool_use"):
                 run.tool_started(str(block.get("id")), describe(block.get("name"), block.get("input")))
         elif kind == "user":
@@ -85,6 +93,11 @@ class Claude(Backend):
             self._on_result(run, event)
 
     def _on_result(self, run: Run, event: dict[str, Any]) -> None:
+        models = event.get("modelUsage")
+        if isinstance(models, dict):
+            model = models.get(run.context.model)
+            if isinstance(model, dict):
+                run.context.limit = count(model.get("contextWindow"))
         text = str(event.get("result") or "")
         if event.get("is_error") or event.get("subtype") != "success":
             errors = "; ".join(str(error) for error in event.get("errors") or ())
@@ -120,19 +133,12 @@ class Claude(Backend):
     async def knows_model(self, name: str) -> bool:
         return name.startswith("claude-") or await super().knows_model(name)
 
-    async def usage(self, reported: Any) -> str:
+    async def usage(self, reported: Any) -> list[Window]:
         windows = (reported or {}).get("unifiedWindows") or {}
-        parts = [f"{_WINDOWS.get(name, name)} {100 * (1 - float(window.get('utilization') or 0)):.0f}% left"
-                 f"{self._reset(window.get('resetsAt'))}" for name, window in windows.items()]
-        if parts:
-            return ", ".join(parts)
-        info = reported or {}
-        return f"{info['status']}{self._reset(info.get('resetsAt'))}" if info.get("status") else ""
-
-    def _reset(self, timestamp: Any) -> str:
-        if not isinstance(timestamp, int):
-            return ""
-        return f" (reset {datetime.fromtimestamp(timestamp, self.config.tz):%a %d %b %H:%M})"
+        if not windows and reported and "utilization" in reported:
+            windows = {reported.get("rateLimitType") or "limit": reported}
+        return [Window(_WINDOWS.get(name, name), 100 * float(window["utilization"]), window.get("resetsAt"))
+                for name, window in windows.items() if window.get("utilization") is not None]
 
 
 def _blocks(event: dict[str, Any], kind: str) -> list[dict[str, Any]]:

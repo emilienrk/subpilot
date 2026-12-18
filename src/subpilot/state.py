@@ -11,6 +11,7 @@ from typing import Any
 from .config import Config
 from .files import read_json, write_json
 from .memory import Change
+from .usage import Context
 
 PAST_CONVERSATIONS = 10
 
@@ -52,6 +53,7 @@ class Session:
     """A CLI's own conversation. `seen` holds the digests of the memory files it last saw."""
     id: str
     seen: dict[str, str] = field(default_factory=dict)
+    context: Context = field(default_factory=Context)
 
 
 @dataclass
@@ -69,7 +71,8 @@ class Conversation:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Conversation":
-        sessions = {name: Session(**session) for name, session in data["sessions"].items()}
+        sessions = {name: Session(session["id"], session.get("seen", {}), Context(**session.get("context", {})))
+                    for name, session in data["sessions"].items()}
         messages = [Message(**message) for message in data["last_messages"]]
         return cls(**{**data, "sessions": sessions, "last_messages": messages})
 

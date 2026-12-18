@@ -63,7 +63,9 @@ def main() -> None:
         text += " ALSO " + json.loads(sys.stdin.readline())["message"]["content"]
     if mode("claude") == "child":
         leave_child()
-    result(text, session)
+    emit({"type": "assistant", "message": {"content": [], "model": "claude-test",
+          "usage": {"input_tokens": 1000, "cache_read_input_tokens": 500, "cache_creation_input_tokens": 400, "output_tokens": 100}}})
+    result(text, session, modelUsage={"claude-test": {"contextWindow": 8000, "inputTokens": 50000}})
     sys.stdin.read()  # like the real one: it exits once its input ends
 
 

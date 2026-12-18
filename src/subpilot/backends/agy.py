@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 
 from ..process import ANSI
 from ..run import Failure, Run
+from ..usage import Context, Window, count
 from .base import Backend, describe
 
 _MAX_ARGUMENT = 100_000  # bytes: Linux limits one argument to 128 KiB
@@ -70,6 +71,7 @@ class Agy(Backend):
         kind = event.get("event")
         if kind == "init":
             run.session_id = event.get("conversation_id") or run.session_id
+            run.context.model = str((event.get("init") or {}).get("model") or "")
         elif kind == "step_update":
             self._on_step(run, event.get("step_update") or {})
         elif kind == "result":
@@ -80,9 +82,15 @@ class Agy(Backend):
         index = int(step.get("step_index") or 0)
         if kind == "checkpoint" and state == "DONE":
             run.compacted = True
-        elif kind == "agent_response" and step.get("text_delta"):
-            run.step = index
-            run.add_text(step["text_delta"])
+            run.context = Context(run.context.model)
+        elif kind == "agent_response":
+            usage = step.get("usage")
+            if isinstance(usage, dict) and (tokens := count(usage.get("input_tokens"))) is not None:
+                run.context = Context(run.context.model, tokens + (count(usage.get("output_tokens")) or 0),
+                                      count(usage.get("context_window")), estimated=True)
+            if step.get("text_delta"):
+                run.step = index
+                run.add_text(step["text_delta"])
         elif kind == "tool":
             info = step.get("tool_info") or {}
             description = describe(info.get("name") or step.get("tool_name"), info.get("parameters"))
@@ -123,18 +131,13 @@ class Agy(Backend):
         reason = output.splitlines()[-1][:120] if output else f"exit code {code}"
         return "" if code == 0 else f"not logged in: send /login to the bot ({reason})"
 
-    async def usage(self, reported: Any) -> str:
-        code, output = await self.query("usage", "--json")
-        try:
-            groups = _find_groups(json.loads(output)) if code == 0 else []
-        except ValueError:
-            groups = []
-        lines = []
-        for group in groups:
-            buckets = [f"{bucket.get('window')} {100 * float(bucket.get('remaining_fraction') or 0):.0f}% left"
-                       for bucket in group.get("buckets") or ()]
-            lines.append(f"{group.get('name')}: {', '.join(buckets)}")
-        return "\n".join(lines)
+    async def usage(self, reported: Any) -> list[Window]:
+        code, output = await self.query("usage", "--json", timeout=8)
+        groups = _find_groups(json.loads(output)) if code == 0 else []
+        return [Window(f"{group['name']}: {bucket['window']}", 100 * (1 - float(bucket["remaining_fraction"])),
+                       bucket.get("reset_time") or bucket.get("resets_at") or bucket.get("reset_at"))
+                for group in groups for bucket in group.get("buckets") or ()
+                if bucket.get("remaining_fraction") is not None]
 
 
 def _find_groups(data: Any) -> list[dict[str, Any]]:

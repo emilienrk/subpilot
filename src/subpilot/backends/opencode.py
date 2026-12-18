@@ -1,12 +1,15 @@
 """opencode v2 (`opencode run`)."""
 
+import json
 import re
 from datetime import datetime
 from typing import Any, ClassVar
+from urllib.parse import quote
 
 from ..config import Config
 from ..paths import Paths
 from ..run import Failure, Run
+from ..usage import Context, Window, count
 from .base import Backend, describe
 
 _NO_VARIANT = re.compile(r"Variant unavailable for (\S+): (\S+)")
@@ -75,6 +78,12 @@ class OpenCode(Backend):
                            description=describe(part.get("tool"), state.get("input")))
             run.at_boundary = False  # other calls of the same step may still run
         elif kind == "step_finish":
+            tokens = part.get("tokens")
+            if isinstance(tokens, dict) and (used := count(tokens.get("input"))) is not None:
+                cache = tokens.get("cache")
+                if isinstance(cache, dict):
+                    used += (count(cache.get("read")) or 0) + (count(cache.get("write")) or 0)
+                run.context = Context(tokens=used + (count(tokens.get("output")) or 0), estimated=True)
             if part.get("reason") == "tool-calls":
                 run.at_boundary = True
             else:
@@ -95,6 +104,27 @@ class OpenCode(Backend):
 
     async def login_problem(self) -> str:
         return "" if await self.models(fresh=True) else "no model available: send /login to the bot"
+
+    async def api(self, path: str) -> dict[str, Any]:
+        code, output = await self.query("api", "GET", f"/api/experimental/{path}", "--standalone", timeout=8)
+        data = json.loads(output).get("data") if code == 0 else None
+        return data if isinstance(data, dict) else {}
+
+    async def usage(self, reported: Any) -> list[Window]:
+        go = (await self.api("usage/limits")).get("go") or {}
+        return [Window(f"Go · {label}", float(go[key]["percent"]), go[key].get("resetsAt"))
+                for key, label in (("rolling", "5 h"), ("weekly", "week"), ("monthly", "month")) if go.get(key)]
+
+    async def context(self, session: str) -> Context | None:
+        data = await self.api(f"session/{quote(session, safe='')}/context/usage")
+        window = data.get("window") or {}
+        measured = count(window.get("measured"))
+        estimated = count(data.get("estimatedTotal"))
+        if not measured and not estimated:
+            return None
+        model = window.get("model") or {}
+        name = f"{model['providerID']}/{model['id']}" if model else ""
+        return Context(name, measured or estimated, count(window.get("limit")), estimated=not measured)
 
     async def list_models(self) -> dict[str, str]:
         code, output = await self.query("models", "--standalone")

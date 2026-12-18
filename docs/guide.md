@@ -36,7 +36,14 @@ for Antigravity. These are not guaranteed to be available on your plan. You can 
   they are too long, it gets the latest ones and a file with the whole conversation.
 - A conversation goes on until you send `/new`. `/conv` brings back one of the last ten.
 - With Telegram topics, each topic has its own conversation.
+- `/context` shows the active agent's context in this topic without asking the model. It uses Codex's last
+  recorded request, opencode's session measurement, or an estimate from the last model step (including Claude
+  and Antigravity). No percentage is shown without a window size. **Compact** is offered only for agents with
+  native compaction (Claude and Antigravity). **New conversation** works like `/new`.
 - When a quota runs out in the chat, buttons offer the other agents.
+- `/usage` shows the percentage **used** and local reset times for installed agents. Refresh updates the same card.
+  Claude reports limits during turns, so its timestamp can be older. Antigravity, Codex and opencode Go are queried
+  directly. Not all versions, plans or third-party providers expose quotas. Missing data is not a zero balance.
 
 ## Scheduled tasks
 

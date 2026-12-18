@@ -24,6 +24,18 @@ def main() -> None:
         return
     if arguments == ["upgrade"]:
         return
+    if arguments == ["api", "GET", "/api/experimental/usage/limits", "--standalone"]:
+        if mode("opencode") == "no-go":
+            emit({"data": {"budgets": []}})
+        else:
+            emit({"data": {"go": {"weekly": {"percent": 35, "resetsAt": 1893456000000}}}})
+        return
+    if arguments[:2] == ["api", "GET"] and arguments[2].endswith("/context/usage"):
+        assert arguments[2].startswith("/api/experimental/session/ses_")
+        if mode("opencode") == "no-context":
+            sys.exit(1)
+        emit({"data": {"window": {"measured": 12000, "limit": 24000, "model": {"id": "one", "providerID": "test"}}}})
+        return
     prompt, given, fork = sys.stdin.read(), option("--session"), "--fork" in arguments
     log("opencode", prompt, given, fork=fork)
     session = given if given and not fork else f"ses_{uuid.uuid4().hex[:26]}"

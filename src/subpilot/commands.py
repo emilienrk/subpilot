@@ -1,6 +1,7 @@
 """The / commands: those subpilot handles, the skills, and the ones forwarded to the active agent."""
 
 import asyncio
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -18,6 +19,7 @@ from .state import Message, State
 from .task_runs import TaskRuns
 from .telegram import Telegram
 from .updates import Updates
+from .usage import quota
 from .workspace import Workspace
 
 _MENU_LIMIT = 100
@@ -60,6 +62,8 @@ class Commands:
             "memory": ("See shared memory and undo individual changes", self._memory),
             "verbose": ("Show the agent's work live: on or off", self._verbose),
             "status": ("Agent, model, queue and quota", self._status),
+            "usage": ("Subscription limits and reset times", self._usage),
+            "context": ("Context used by this agent in this conversation", self._context),
             "skills": ("List the skills", self._skills),
             "mcp": ("List the MCP servers", self._mcp),
             "init": ("Introduce yourself to your assistant", self._init),
@@ -149,14 +153,17 @@ class Commands:
     # ── conversations ──
 
     async def _new(self, message: Message, arguments: str) -> None:
-        self._state.topic(message.topic).start_conversation()
-        self._review.wake.set()
-        self._state.save()
+        self._start_conversation(message.topic)
         if arguments or message.files or message.voices:
             message.text = arguments
             await self._engine.submit([message])
         else:
             await self._say(message, "🆕 New conversation.")
+
+    def _start_conversation(self, topic: int) -> None:
+        self._state.topic(topic).start_conversation()
+        self._review.wake.set()
+        self._state.save()
 
     async def _conv(self, message: Message, arguments: str) -> None:
         topic = self._state.topic(message.topic)
@@ -261,6 +268,65 @@ class Commands:
     async def _memory(self, message: Message, arguments: str) -> None:
         await self._card(message, self._review.card())
 
+    async def _usage(self, message: Message, arguments: str) -> None:
+        async def refresh() -> Card:
+            sections = await asyncio.gather(*(quota(agent, self._state.usage.get(name))
+                                              for name, agent in self._engine.installed.items()))
+            title = f"📊 **Usage** · % used · {datetime.now(self._config.tz):%H:%M %Z}"
+            return Card("\n\n".join([title, *sections]), [[Button("↻ Refresh", refresh)]])
+
+        async def show() -> None:
+            await self._card(message, await refresh())
+
+        self._engine.spawn(show())
+
+    async def _context(self, message: Message, arguments: str) -> None:
+        agent = self._active()
+        topic = self._state.topic(message.topic)
+        conversation = topic.current
+        session = conversation.sessions.get(agent.name)
+        title = f"🧩 **Context** · {agent.label}"
+        if not session:
+            await self._say(message, f"{title}\nNo session in this conversation yet.")
+            return
+        identifier = session.id
+
+        def changed() -> bool:
+            return (self._active() is not agent or topic.current is not conversation
+                    or conversation.sessions.get(agent.name) is not session or session.id != identifier)
+
+        async def new() -> Card:
+            if changed():
+                return Card("Session changed. Send /context again.")
+            self._start_conversation(message.topic)
+            return Card("🆕 New conversation.")
+
+        async def compact() -> Card:
+            if changed():
+                return Card("Session changed. Send /context again.")
+            if self._state.pending:
+                return Card("Chat busy. Send /compact when the current turn ends.")
+            await self._forward(Message(topic=message.topic), agent, "compact", "")
+            return Card("Compaction requested.")
+
+        async def show() -> None:
+            try:
+                live = await agent.context(identifier)
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                logging.getLogger(__name__).warning("Cannot read %s context", agent.name, exc_info=True)
+                live = None
+            if changed():
+                await self._say(message, "Session changed. Send /context again.")
+                return
+            context = live or session.context
+            model = context.model or session.context.model or "default model"
+            row = [Button("New conversation", new)]
+            if "compact" in agent.forwarded:
+                row.insert(0, Button("Compact", compact))
+            await self._card(message, Card(f"{title} · {model}\n{context.describe()}", [row]))
+
+        self._engine.spawn(show())
+
     async def _status(self, message: Message, arguments: str) -> None:
         backend = self._active()
         conversation = self._state.topic(message.topic).current
@@ -276,7 +342,7 @@ class Commands:
         ]
 
         async def show() -> None:
-            usage = await backend.usage(self._state.usage.get(backend.name))
+            usage = await quota(backend, self._state.usage.get(backend.name), compact=True)
             await self._say(message, "\n".join([*lines, *([f"Quota: {usage}"] if usage else [])]))
 
         self._engine.spawn(show())  # asking for the quota may be slow
