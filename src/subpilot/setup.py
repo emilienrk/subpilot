@@ -69,18 +69,19 @@ async def _install_agents(agents: list[Backend]) -> dict[Backend, str]:
     while True:
         print("\nAgents:")
         usable, missing = {}, {}
-        for number, agent in enumerate(agents, 1):
+        for agent in agents:
             if problem := await agent.version_problem():
-                missing[str(number)] = agent
+                missing[agent.name] = agent
             else:
                 problem = usable[agent] = await agent.login_problem()
-            print(f"  {number}. {agent.label}: {problem or 'ready'}")
+            print(f"  {'·' if problem else '✓'} {agent.label}: {problem or 'ready'}")
         if not missing or not sys.stdin.isatty():
             return usable
-        chosen = input(f"\nInstall some now? Numbers among {' '.join(missing)}, or Enter to go on: ").split()
+        chosen = choose("Install agents", {name: agent.label for name, agent in missing.items()})
         if not chosen:
             return usable
-        for agent in (missing[number] for number in chosen if number in missing):
+        for name in chosen:
+            agent = missing[name]
             print(f"\n→ Installing {agent.label}")
             script = f"set -o pipefail; curl -fsSL {agent.installer} | CODEX_NON_INTERACTIVE=1 bash"
             if subprocess.run(["bash", "-c", script], stdin=subprocess.DEVNULL, check=False).returncode:
@@ -94,11 +95,57 @@ def _choose_default(usable: dict[Backend, str]) -> str:
     proposed = next((agent for agent, problem in usable.items() if not problem), next(iter(usable)))
     if len(usable) == 1 or not sys.stdin.isatty():
         return proposed.name
-    names = [agent.name for agent in usable]
-    question = f"\nWhich agent answers first? {', '.join(names)} [{proposed.name}]: "
-    while (answer := input(question).strip() or proposed.name) not in names:
-        pass
-    return answer
+    choices = {agent.name: f"{agent.label} · {'login required' if problem else 'ready'}"
+               for agent, problem in usable.items()}
+    return choose("Which agent answers first?", choices, proposed.name)[0]
+
+
+def choose(title: str, options: dict[str, str], default: str | None = None) -> list[str]:
+    """Select several agents, or just one when there is a default."""
+    names = list(options)
+    if sys.stdout.isatty() and os.environ.get("TERM") not in (None, "", "dumb"):
+        import curses
+
+        def draw(screen: curses.window) -> list[str]:
+            current = names.index(default) if default else 0
+            selected: set[str] = set()
+            help_text = "↑↓ Move   " + ("Space Select   " if not default else "") + "Enter Continue"
+            while True:
+                height, width = screen.getmaxyx()
+                if height < len(names) + 6 or width < len(help_text) + 4:
+                    raise curses.error("terminal too small")
+                screen.erase()
+                screen.addnstr(1, 2, title, width - 4, curses.A_BOLD)
+                for index, name in enumerate(names):
+                    box = "" if default else ("[x] " if name in selected else "[ ] ")
+                    line = ("> " if index == current else "  ") + box + options[name]
+                    screen.addnstr(index + 3, 2, line, width - 4, curses.A_REVERSE if index == current else 0)
+                screen.addnstr(len(names) + 4, 2, help_text, width - 4)
+                key = screen.getch()
+                if key in (curses.KEY_DOWN, ord("j")):
+                    current = (current + 1) % len(names)
+                elif key in (curses.KEY_UP, ord("k")):
+                    current = (current - 1) % len(names)
+                elif key == ord(" ") and not default:
+                    selected ^= {names[current]}
+                elif key in (10, 13, curses.KEY_ENTER):
+                    return [names[current]] if default else [name for name in names if name in selected]
+                elif key in (27, -1):
+                    raise KeyboardInterrupt
+
+        try:
+            return curses.wrapper(draw)
+        except curses.error:
+            print("Terminal menu unavailable. Enter agent names instead.")
+
+    hint = f"[{default}]" if default else "(space-separated, Enter to skip)"
+    while True:
+        answer = input(f"\n{title}: {', '.join(names)} {hint}: ").split()
+        if not answer:
+            return [default] if default else []
+        if (not default or len(answer) == 1) and all(name in options for name in answer):
+            return list(dict.fromkeys(answer))
+        print("Choose from the listed agents.")
 
 
 def _ask_secrets(secrets: dict[str, str]) -> bool:

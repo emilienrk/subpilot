@@ -25,7 +25,9 @@ Install subpilot from that account. The agents can do everything that it can do,
 
 ## Agents and conversations
 
-The installer offers the agents that are missing, and asks which one answers first. `/backend` switches at any time, `/login` shows
+The installer offers missing agents. Move with the arrow keys, toggle agents with Space and press Enter to install
+the selection (or skip). Then pick the first agent with the arrows and Enter. On plain terminals, type agent names.
+`/backend` switches at any time, `/login` shows
 the agents that are not signed in, and `/model` lists the models that the agent offers now. Run `subpilot setup` again to install
 another agent. If a model list is unavailable, `/model` shows the last list seen since startup, or three suggestions
 for Antigravity. These are not guaranteed to be available on your plan. You can still use `/model <name>`.

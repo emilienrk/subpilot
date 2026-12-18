@@ -1,5 +1,6 @@
 """Pure parts: configuration, cron, Markdown, setup and the service file."""
 
+import curses
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -179,9 +180,10 @@ async def test_setup_installs_agents_and_asks_which_one_answers(tmp_path: Path, 
 
     installed: list[str] = []
     questions: list[str] = []
-    answers = iter(["4 1 9", "", "nothing", "claude"])
+    answers = iter(["codex claude unknown", "codex codex", "", "nothing", "claude"])
     monkeypatch.setattr("builtins.input", lambda question: (questions.append(question), next(answers))[1])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setenv("TERM", "dumb")
     monkeypatch.setattr(subprocess, "run", install)
     monkeypatch.setattr(Telegram, "call", call)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
@@ -191,8 +193,33 @@ async def test_setup_installs_agents_and_asks_which_one_answers(tmp_path: Path, 
     add("claude", "echo '2.0 {}'")  # not signed in
     assert await setup.setup(Paths(tmp_path / "home")) == 0
     assert len(installed) == 1 and "https://chatgpt.com/codex/install.sh" in installed[0]
-    assert "Numbers among 2 3 4" in questions[0] and questions[-1].endswith("claude, codex [codex]: ")
+    assert "agy, opencode, codex" in questions[0] and questions[-1].endswith("claude, codex [codex]: ")
     assert load(Paths(tmp_path / "home")).default_backend == "claude"
+
+
+def test_setup_keyboard_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Screen:
+        keys = iter([32, curses.KEY_DOWN, 32, curses.KEY_UP, 32, 10, curses.KEY_UP, 10, 10])
+
+        def getmaxyx(self) -> tuple[int, int]:
+            return 24, 80
+
+        def erase(self) -> None:
+            pass
+
+        def addnstr(self, *args: object) -> None:
+            pass
+
+        def getch(self) -> int:
+            return next(self.keys)
+
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setattr(curses, "wrapper", lambda draw: draw(Screen()))
+    options = {"agy": "Antigravity", "codex": "Codex"}
+    assert setup.choose("Install", options) == ["codex"]
+    assert setup.choose("Default", options, "codex") == ["agy"]
+    assert setup.choose("Install", options) == []
 
 
 @pytest.mark.parametrize(("answers", "left"), [
