@@ -32,6 +32,7 @@ class Backend(ABC):
     logins: ClassVar[dict[str, tuple[str, ...]]]  # account -> the CLI's login command, which prints a link
     login_takes_code: ClassVar[bool] = False  # the page gives a code to write on the command's stdin
     installer: ClassVar[str]  # the official install script
+    suggestions: ClassVar[dict[str, str]] = {}
     oldest_version: ClassVar[int] = 0  # the first major version that subpilot can drive
     update_command: ClassVar[tuple[str, ...]] = ("update",)
     failures: ClassVar[tuple[tuple[Failure, re.Pattern[str]], ...]]  # the first match wins
@@ -40,7 +41,7 @@ class Backend(ABC):
         self.config = config
         self.settings = config.backends[self.name]
         self.paths = paths
-        self._models: dict[str, str] = {}
+        self.last_models: dict[str, str] = {}
         self._models_at = 0.0
 
     # ── running it ──
@@ -116,10 +117,14 @@ class Backend(ABC):
 
     async def models(self, fresh: bool = False) -> dict[str, str]:
         """The models that the CLI lists now, as name -> label. Asked again every hour, or when `fresh`."""
-        if fresh or not self._models or time.time() - self._models_at > _MODELS_TTL_S:
-            self._models = await self.list_models()
+        if fresh or not self.last_models or time.time() - self._models_at > _MODELS_TTL_S:
+            models = await self.list_models()
+            if not models:
+                self._models_at = 0
+                return {}
+            self.last_models = models
             self._models_at = time.time()
-        return self._models
+        return self.last_models
 
     @abstractmethod
     async def list_models(self) -> dict[str, str]:

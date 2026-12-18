@@ -27,7 +27,8 @@ Install subpilot from that account. The agents can do everything that it can do,
 
 The installer offers the agents that are missing, and asks which one answers first. `/backend` switches at any time, `/login` shows
 the agents that are not signed in, and `/model` lists the models that the agent offers now. Run `subpilot setup` again to install
-another agent.
+another agent. If a model list is unavailable, `/model` shows the last list seen since startup, or three suggestions
+for Antigravity. These are not guaranteed to be available on your plan. You can still use `/model <name>`.
 
 - A conversation is shared by all the agents. The one you switch to receives the messages that it missed, without a summary. When
   they are too long, it gets the latest ones and a file with the whole conversation.

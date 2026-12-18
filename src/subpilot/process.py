@@ -10,6 +10,7 @@ from pathlib import Path
 from .config import Config
 
 _HIDDEN = re.compile(r"TELEGRAM_.*|ANTHROPIC_.*|CLAUDECODE|WEBHOOK_SECRET|.*_API_KEY")
+ANSI = re.compile(r"\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]")
 KILL_DELAY_S = 5.0
 
 

@@ -372,6 +372,35 @@ async def test_models_come_from_the_cli(bot: Harness, agent: str, labels: list[s
     assert not bot.calls()
 
 
+async def test_agy_model_columns_and_last_good_menu(bot: Harness) -> None:
+    bot.configure(default_backend="agy")
+    bot.mode("agy", "columns")
+    await bot.start()
+    bot.telegram.say("/model")
+    await bot.shows("model: its default")
+    assert bot.telegram.labels() == ["default", "Gemini Test", "gemini-next"]
+    bot.mode("agy", "empty")
+    await bot.daemon.engine.backends["agy"].models(fresh=True)
+    bot.telegram.say("/model")
+    await bot.shows("Last known models")
+    bot.telegram.press("Gemini Test")
+    await bot.shows("model: gemini-test")
+    assert not bot.calls()
+
+
+async def test_agy_model_suggestions_do_not_restrict_manual_selection(bot: Harness) -> None:
+    bot.configure(default_backend="agy")
+    bot.mode("agy", "empty")
+    await bot.start()
+    bot.telegram.say("/model")
+    await bot.shows("model: its default")
+    assert len(bot.telegram.labels()) == 4
+    bot.telegram.press("Gemini 4 Hydrogen (High)")
+    await bot.shows("model: gemini-4-hydrogen-high")
+    bot.telegram.say("/model gemini-new")
+    await bot.shows("model: gemini-new")
+
+
 async def test_model_and_retry(bot: Harness) -> None:
     await bot.start()
     bot.telegram.say("/model nonsense")

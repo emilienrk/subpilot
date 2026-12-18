@@ -32,6 +32,11 @@ def main() -> None:
         if mode("agy") == "logged-out":
             sys.exit("Error: Please sign in")
         print("Fetching available models...")
+        if mode("agy") == "columns":
+            print("  ID                 Name\n  \x1b[32mgemini-test\x1b[0m    Gemini Test\n  gemini-next")
+            return
+        if mode("agy") == "empty":
+            return
         print("gemini-3.8-flash-high\tGemini 3.8 Flash (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)")
         return
     if arguments[:1] == ["usage"]:

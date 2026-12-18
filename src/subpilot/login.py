@@ -7,14 +7,13 @@ import re
 
 from .backends import Backend
 from .buttons import Button, Buttons, Card
-from .process import stop_group, wait_exit
+from .process import ANSI, stop_group, wait_exit
 from .questions import Questions
 from .telegram import Telegram
 
 _START_S = 60.0  # for the CLI to print its link
 QUIET_S = 1.0  # without output: the CLI now waits for the user
 _FINISH_S = 60.0  # for the CLI to check the code
-_ANSI = re.compile(r"\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]")
 _LINK = re.compile(r"https://\S+")
 _ONE_TIME_CODE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b")
 
@@ -113,7 +112,7 @@ class _Output:
 
     @property
     def text(self) -> str:
-        return _ANSI.sub("", self._raw.decode(errors="replace"))
+        return ANSI.sub("", self._raw.decode(errors="replace"))
 
     @property
     def tail(self) -> str:

@@ -205,9 +205,12 @@ class Commands:
         async def offer() -> None:
             known = await backend.models()
             title = f"{backend.label}'s model: {self._state.model_for(backend.name) or 'its default'}"
+            if not known and (backend.last_models or backend.suggestions):
+                title += "\nLast known models." if backend.last_models else "\nSuggestions (availability may vary)."
             if len(known) > _MODEL_BUTTONS or not known:
                 title += "\n/model <name> sets any other one."
-            names = {"default": "default", **dict(list(known.items())[:_MODEL_BUTTONS])}
+            choices = known or backend.last_models or backend.suggestions
+            names = {"default": "default", **dict(list(choices.items())[:_MODEL_BUTTONS])}
             await self._choose(message, "", title, names, set_model)
 
         if not arguments:

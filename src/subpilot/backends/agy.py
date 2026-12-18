@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any, ClassVar
 
+from ..process import ANSI
 from ..run import Failure, Run
 from .base import Backend, describe
 
@@ -25,6 +26,11 @@ class Agy(Backend):
     hears_audio = True
     expands_commands = True
     installer = "https://antigravity.google/cli/install.sh"
+    suggestions: ClassVar = {
+        "gemini-4-hydrogen-high": "Gemini 4 Hydrogen (High)",
+        "gemini-4-carbon-high": "Gemini 4 Carbon (High)",
+        "gemini-4-neon-high": "Gemini 4 Neon (High)",
+    }
     logins: ClassVar = {"Google": ("login", "--no-browser")}
     login_takes_code = True
     forwarded = ("compact", "goal", "boost", "swarm")
@@ -103,9 +109,14 @@ class Agy(Backend):
         return run.result is not None and bool(_THOUGHT.match(run.result.text + "\n"))
 
     async def list_models(self) -> dict[str, str]:
-        code, output = await self.query("models")
-        rows = [line.split("\t") for line in output.splitlines() if "\t" in line] if code == 0 else []
-        return {row[0].strip(): row[1].strip() for row in rows}
+        code, output = await self.query("models", timeout=8)
+        models = {}
+        for line in ANSI.sub("", output).splitlines() if code == 0 else ():
+            fields = line.strip(" │|*").split(maxsplit=1)
+            if fields and re.fullmatch(r"[a-z0-9]+-[\w.-]+|orchestrator", fields[0]):
+                label = fields[1].strip(" │|").split("\t")[0] if len(fields) > 1 else ""
+                models[fields[0]] = label or fields[0]
+        return models
 
     async def login_problem(self) -> str:
         code, output = await self.query("models")
