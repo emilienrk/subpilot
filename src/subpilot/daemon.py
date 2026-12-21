@@ -58,7 +58,7 @@ class Daemon:
         self.review = MemoryReview(config, paths, self.state, self.history, self.engine, self.delivery)
         self.updates = Updates(self.engine, self.telegram, self.state)
         self.task_runs = TaskRuns(config, self.engine, self.state, self.buttons, self.delivery,
-                                  self.updates.nightly)
+                                  self.updates.nightly, paths.workspace)
         self.scheduler = self.task_runs.scheduler = Scheduler(paths.tasks, config.tz, self.task_runs.run,
                                                               self.task_runs.interrupted)
         self.commands = Commands(config, paths, self.state, self.engine, self.workspace, self.telegram, self.buttons,
@@ -196,20 +196,27 @@ class Daemon:
     async def _task(self, request: dict[str, Any], agent: str, topic: int) -> dict[str, Any]:
         arguments = request["arguments"]
         action = arguments.get("action")
+        schedule, prompt, command = (str(arguments.get(key) or "") for key in ("schedule", "prompt", "command"))
         if action == "list":
             lines = [f"{task.id}: {task.name} ({task.schedule}{', paused' if task.next_run is None else ''})\n"
-                     f"  {task.prompt}" for task in self.scheduler.tasks]
+                     f"  {f'command: {task.command}' if task.command else task.prompt}"
+                     for task in self.scheduler.tasks]
             return {"text": "\n".join(lines) or "No task."}
         if action == "create":
             backend = arguments.get("agent")
             if backend is not None and backend not in self.engine.installed:
                 raise ValueError(f"{backend} is not installed or enabled")
-            task = self.scheduler.add(str(arguments.get("name") or ""), str(arguments.get("schedule") or ""),
-                                      str(arguments.get("prompt") or ""), backend, topic)
+            task = self.scheduler.add(str(arguments.get("name") or ""), schedule, prompt, backend, topic, command)
             await self.task_runs.announce(task)
             first = f"{datetime.fromtimestamp(task.next_run or 0, self.config.tz):%Y-%m-%d %H:%M %Z}"
             return {"text": f"Task {task.id} created, first run {first}. The user was shown its details."}
         task = self.scheduler.get(str(arguments.get("id")))
+        if action == "run":
+            return {"text": f"{task.name}: " + ("started." if self.scheduler.start(task) else "already running.")}
+        if action == "update":
+            self.scheduler.update(task, schedule, prompt, command)
+            await self.task_runs.announce(task, "⏰ Task changed")
+            return {"text": f"{task.name}: update done. The user was shown its details."}
         change = {"pause": self.scheduler.pause, "resume": self.scheduler.resume, "delete": self.scheduler.delete}
         if action not in change:
             raise ValueError(f"unknown action {action!r}")

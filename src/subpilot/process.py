@@ -53,19 +53,28 @@ async def stop_group(process: asyncio.subprocess.Process) -> None:
 async def capture(command: list[str], env: dict[str, str] | None = None, cwd: Path | None = None,
                   timeout: float = 60, stdin: str = "") -> tuple[int, str]:
     """(exit code, output with stderr) of a short command. A missing binary or a timeout is an error code."""
+    code, output, _ = await capture_both(command, env, cwd, timeout, stdin, asyncio.subprocess.STDOUT)
+    return code, output
+
+
+async def capture_both(command: list[str], env: dict[str, str] | None = None, cwd: Path | None = None,
+                       timeout: float = 60, stdin: str = "",
+                       stderr: int = asyncio.subprocess.PIPE) -> tuple[int, str, str]:
+    """Like capture, with stderr apart: (exit code, stdout, stderr)."""
     try:
         process = await asyncio.create_subprocess_exec(
             *command, env=env, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+            stderr=stderr, start_new_session=True)
     except OSError as error:
-        return 127, str(error)
+        return 127, str(error), ""
     try:
         async with asyncio.timeout(timeout):
-            output, _ = await process.communicate(stdin.encode())
+            output, errors = await process.communicate(stdin.encode())
     except TimeoutError:
         await stop_group(process)
-        return 124, f"no answer in {timeout:.0f} s"
+        return 124, f"no answer in {timeout:.0f} s", ""
     except asyncio.CancelledError:
         await stop_group(process)
         raise
-    return process.returncode or 0, output.decode(errors="replace").strip()
+    texts = [data.decode(errors="replace").strip() for data in (output, errors or b"")]
+    return process.returncode or 0, texts[0], texts[1]

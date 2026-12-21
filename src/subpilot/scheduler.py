@@ -32,6 +32,7 @@ class Task:
     last_agent: str = ""
     last_result: str = ""
     delivery: str = ""
+    command: str = ""  # a shell command to run instead of waking an agent with `prompt`
 
     @property
     def once(self) -> bool:
@@ -67,15 +68,32 @@ class Scheduler:
         self._running: dict[str, asyncio.Task[None]] = {}
         self._changed = asyncio.Event()
 
-    def add(self, name: str, schedule: str, prompt: str, backend: str | None = None, topic: int = 0) -> Task:
+    def add(self, name: str, schedule: str, prompt: str = "", backend: str | None = None, topic: int = 0,
+            command: str = "") -> Task:
         """Raises ValueError when something is missing or the schedule is wrong."""
-        if not name.strip() or not prompt.strip():
-            raise ValueError("a task needs a name and a prompt")
-        task = Task(secrets.token_hex(3), name.strip(), schedule.strip(), prompt.strip(),
-                    next_time(schedule, self._tz, time.time()), backend, topic)
+        prompt, command = prompt.strip(), command.strip()
+        if not name.strip() or bool(prompt) == bool(command):
+            raise ValueError("a task needs a name, and either a prompt or a command")
+        task = Task(secrets.token_hex(3), name.strip(), schedule.strip(), prompt,
+                    next_time(schedule, self._tz, time.time()), backend, topic, command=command)
         self.tasks.append(task)
         self._save()
         return task
+
+    def update(self, task: Task, schedule: str = "", prompt: str = "", command: str = "") -> None:
+        """Change what is given. A prompt replaces a command, and the reverse. Raises ValueError."""
+        schedule, prompt, command = schedule.strip(), prompt.strip(), command.strip()
+        if task.builtin:
+            raise ValueError(f"{task.name} is built in: change it in config.yaml")
+        if (prompt and command) or not (schedule or prompt or command):
+            raise ValueError("give a new schedule, or either a prompt or a command")
+        if schedule:
+            next_run = next_time(schedule, self._tz, time.time())
+            task.schedule = schedule
+            task.next_run = None if task.next_run is None else next_run
+        if prompt or command:
+            task.prompt, task.command = prompt, command
+        self._save()
 
     def set_builtin(self, identifier: str, name: str, schedule: str, enabled: bool) -> None:
         """Create, update or remove a built-in task to match the configuration."""

@@ -55,6 +55,9 @@ Ask in your own words: "every Monday at 9, list my meetings". A card shows the t
 
 - A task missed while the machine was off runs once at the next start.
 - A task cut by a restart does not run again by itself. You get a **Run again** button.
+- When no judgment is needed, ask for a script: "every hour, warn me when the disk is over 90 % full, with a script". It
+  runs without an agent and uses no quota. You get what it prints, nothing when it prints nothing, and its error when it fails.
+  It has 10 minutes at most.
 - `fallback` names the agent and the model that take over when the chosen one has no quota left or does not answer.
 
 ## Memory

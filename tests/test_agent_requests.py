@@ -134,6 +134,25 @@ async def test_task_created_by_an_agent(bot: Harness, agent: str) -> None:
     assert (task.name, task.backend, task.topic) == ("News", "codex", 5)
 
 
+async def test_script_task_by_an_agent(bot: Harness) -> None:
+    async def call(answer: str, **arguments: str) -> None:
+        bot.telegram.say(f"TOOL task {json.dumps(arguments)}")
+        await bot.shows(answer)
+        await bot.idle()
+
+    await bot.start()
+    await call("New task: Disk", action="create", name="Disk", schedule="0 8 * * *", command="echo 91 %")
+    assert bot.telegram.labels() == ["Delete", "OK"]
+    task = bot.daemon.scheduler.tasks[-1]
+    await call("command: echo 91 %", action="list")
+    await call("Disk: started.", action="run", id=task.id)
+    await bot.answers("91 %")
+    await call("Task changed: Disk", action="update", id=task.id, schedule="0 9 * * *", prompt="SAY hi")
+    assert (task.schedule, task.prompt, task.command) == ("0 9 * * *", "SAY hi", "")
+    await call("either a prompt or a command", action="update", id=task.id, prompt="a", command="b")
+    await call("is built in", action="update", id="updates", command="b")
+
+
 async def test_task_actions_and_errors(bot: Harness) -> None:
     await bot.start()
     task = bot.daemon.scheduler.add("News", "0 8 * * *", "SAY hi")

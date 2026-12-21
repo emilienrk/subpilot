@@ -6,7 +6,8 @@ import time
 import httpx
 import pytest
 
-from subpilot import updates
+from subpilot import task_runs, updates
+from subpilot.files import read_json, write_json
 from subpilot.scheduler import Task
 from subpilot.telegram import TelegramError
 
@@ -40,6 +41,34 @@ async def test_silent_and_failures(bot: Harness) -> None:
     bot.mode("claude", "crash")
     bot.daemon.scheduler.start(add(bot, "SAY x"))
     await bot.shows("panic: something broke")
+
+
+@pytest.mark.parametrize(("command", "message", "result"), [
+    ("echo 91 %; echo noise >&2", "91 %", "succeeded · delivered"),
+    ("echo noise >&2", None, "succeeded · no message"),
+    ("echo half; echo no disk >&2; exit 3", "❌ Task “Job” failed (exit code 3)\nno disk", "failed (exit code 3) · delivered"),
+    ("sleep 30", "❌ Task “Job” failed (exit code 124)\nno answer in 1 s", "failed (exit code 124) · delivered"),
+])
+async def test_script_task(bot: Harness, monkeypatch: pytest.MonkeyPatch, command: str, message: str | None,
+                           result: str) -> None:
+    monkeypatch.setattr(task_runs, "_COMMAND_TIMEOUT_S", 1.0)
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "", command=command))
+    await bot.until(lambda: not bot.daemon.scheduler._running and not bot.daemon.state.outbox)
+    assert bot.telegram.texts() == ([message] if message else []) and not bot.calls()
+    assert f"script · {result}" in bot.daemon.task_runs.list_card().text
+
+
+async def test_tasks_saved_before_commands_existed_still_load(bot: Harness) -> None:
+    await bot.start()
+    task = add(bot, "SAY the news")
+    await bot.stop()
+    write_json(bot.paths.tasks, [{key: value for key, value in saved.items() if key != "command"}
+                                 for saved in read_json(bot.paths.tasks, [])])
+    await bot.start()
+    assert bot.daemon.scheduler.get(task.id).command == ""
+    bot.daemon.scheduler.start(bot.daemon.scheduler.get(task.id))
+    await bot.answers("the news")
 
 
 async def test_exhausted_quota_uses_only_configured_fallback(bot: Harness) -> None:

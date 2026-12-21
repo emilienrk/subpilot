@@ -4,28 +4,33 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from pathlib import Path
 
 from . import prompts
 from .buttons import Button, Buttons, Card
 from .config import Config
 from .delivery import RETRY_S, SILENT, Delivery
 from .engine import Engine
+from .process import agent_environment, capture_both
 from .scheduler import Scheduler, Task
 from .state import State
 from .telegram import TelegramError
 
 UPDATES = "updates"
+_COMMAND_TIMEOUT_S = 600.0
+_ERROR_CHARS = 500
 
 
 class TaskRuns:
     def __init__(self, config: Config, engine: Engine, state: State, buttons: Buttons, delivery: Delivery,
-                 nightly: Callable[[], Awaitable[None]]) -> None:
+                 nightly: Callable[[], Awaitable[None]], workspace: Path) -> None:
         self._config = config
         self._engine = engine
         self._state = state
         self._buttons = buttons
         self._delivery = delivery
         self._nightly = nightly
+        self._workspace = workspace
         self.scheduler: Scheduler  # set by the daemon: each needs the other
 
     async def interrupted(self, task: Task) -> None:
@@ -54,12 +59,25 @@ class TaskRuns:
                 self.scheduler.begin(task, "installed CLIs")
                 await self._nightly()
                 task.last_result = "check completed"
+            elif task.command:
+                await self._run_command(task)
             else:
                 await self._run_prompt(task)
         except Exception as error:
             text = f"❌ Task “{task.name}” failed: {type(error).__name__}: {error}"
             task.delivery = self._delivery.answer(task.topic, text)
             raise
+
+    async def _run_command(self, task: Task) -> None:
+        """No agent: what the command prints is sent as it is, and nothing when it prints nothing."""
+        self.scheduler.begin(task, "script")
+        code, output, errors = await capture_both(["bash", "-c", task.command], agent_environment(self._config),
+                                                  self._workspace, _COMMAND_TIMEOUT_S)
+        task.last_result = "succeeded" if code == 0 else f"failed (exit code {code})"
+        if code != 0:
+            output = f"❌ Task “{task.name}” {task.last_result}\n{(errors or output)[-_ERROR_CHARS:]}".strip()
+        if output not in ("", SILENT):
+            task.delivery = self._delivery.answer(task.topic, output)
 
     async def _run_prompt(self, task: Task) -> None:
         prompt = prompts.TASK.format(name=task.name, schedule=task.schedule, prompt=task.prompt)
@@ -90,9 +108,9 @@ class TaskRuns:
 
     # ── cards ──
 
-    async def announce(self, task: Task) -> None:
-        """Tell the user about a task that was just created."""
-        await self._buttons.send(task.topic, self._card(task, heading="⏰ New task", full=False))
+    async def announce(self, task: Task, heading: str = "⏰ New task") -> None:
+        """Tell the user about a task that an agent just created or changed."""
+        await self._buttons.send(task.topic, self._card(task, heading, full=False))
 
     def list_card(self) -> Card:
         async def close() -> None:
@@ -125,7 +143,10 @@ class TaskRuns:
     def _card(self, task: Task, heading: str = "⏰ Task", full: bool = True) -> Card:
         agent = self._engine.backends[task.backend].label if task.backend in self._engine.backends else "the active one"
         text = f"{heading}: **{task.name}**\n{self._when(task)}"
-        text += "" if task.builtin else f"\nAgent: {agent}\n\n{task.prompt[:2500]}"
+        if task.command:
+            text += f"\n\n```\n{task.command[:2500]}\n```"
+        elif not task.builtin:
+            text += f"\nAgent: {agent}\n\n{task.prompt[:2500]}"
 
         async def keep() -> Card:
             return Card(text)
@@ -144,8 +165,8 @@ class TaskRuns:
         async def choose_agent() -> Card:
             return self._agent_card(task, heading, full)
 
-        first = [] if task.builtin else [Button("Agent", choose_agent), Button("Delete", delete)]
-        rows = [[*first, Button("OK", keep)]]
+        first = [] if task.builtin or task.command else [Button("Agent", choose_agent)]
+        rows = [[*first, *([] if task.builtin else [Button("Delete", delete)]), Button("OK", keep)]]
         if full:
             rows.insert(0, [self._run_button(task, text, "Run now"),
                             Button("Resume" if task.next_run is None else "Pause", toggle)])

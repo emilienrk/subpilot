@@ -18,19 +18,24 @@ _PROTOCOL = "2025-06-18"
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "task",
-        "description": "Scheduled tasks. Each run wakes an agent in a new conversation with the prompt, and its answer "
-                       "is sent to the user on Telegram. The prompt must stand on its own.",
+        "description": "Scheduled tasks. With a prompt, each run wakes an agent in a new conversation, and its answer "
+                       "is sent to the user on Telegram: the prompt must stand on its own. With a command, each run is "
+                       "a shell command without any agent or quota: what it prints is sent as it is, nothing when it "
+                       "prints nothing, and its stderr when it fails. Prefer a command when no judgment is needed.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["create", "list", "pause", "resume", "delete"]},
+                "action": {"type": "string", "enum": ["create", "list", "run", "update", "pause", "resume",
+                                                       "delete"]},
                 "name": {"type": "string", "description": "Short name (create)"},
                 "schedule": {"type": "string", "description": "In the user's time zone: a cron expression such as "
-                             "\"0 8 * * 1-5\", or a date such as \"2026-01-31 18:00\" to run once (create)"},
-                "prompt": {"type": "string", "description": "What to do at each run (create)"},
+                             "\"0 8 * * 1-5\", or a date such as \"2026-01-31 18:00\" to run once (create, update)"},
+                "prompt": {"type": "string", "description": "What to do at each run (create, update)"},
+                "command": {"type": "string", "description": "Instead of a prompt: a bash command, run in the "
+                            "workspace, 10 minutes at most (create, update)"},
                 "agent": {"type": "string", "enum": ["claude", "agy", "opencode", "codex"],
                           "description": "Only if the user wants a given agent (create)"},
-                "id": {"type": "string", "description": "The task's id, from list (pause, resume, delete)"},
+                "id": {"type": "string", "description": "The task's id, from list (every other action)"},
             },
             "required": ["action"],
         },
