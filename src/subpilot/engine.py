@@ -5,6 +5,7 @@ Side questions, scheduled tasks and webhooks do not go through the queue."""
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 _ERROR_CHARS = 800
 NOTICE_RETRY_S = 30.0
+_TOPIC_NAME = re.compile(r"\s*^\W*TOPIC:\W*(.+?)[\s`*]*\Z", re.M)
 _HINTS = {
     Failure.LOGIN: "It has to sign in again: /login",
     Failure.TRANSIENT: "Its service has a problem right now.",
@@ -105,6 +107,20 @@ class Engine:
             return
         if self.current is not None:
             self._offer_waiting(self.current)
+
+    async def correct(self, message_id: int, text: str) -> None:
+        """The user edited a message: change it while it waits, or tell the agent at work. Once answered, it stays."""
+        for message in self._taken:
+            if message.message_id == message_id and message.text != text and not message.as_is:
+                message.text = text
+                await self.submit([Message(message.topic, message_id, prompts.EDITED.format(text=text),
+                                           conversation_id=message.conversation_id)])
+                return
+        for message in self.queue:
+            if message.message_id == message_id and not message.as_is:
+                message.text = text
+                self._save_pending()
+                return
 
     def _start_worker(self) -> bool:
         if self._worker is not None and not self._worker.done():
@@ -209,6 +225,41 @@ class Engine:
             return "Nothing is running."
         return "🛑 Stopped." + (f" {len(dropped)} queued message(s) dropped." if dropped else "")
 
+    async def undo(self, topic: int) -> list[int] | None:
+        """Forget the last exchange of the conversation, or stop it first. Returns its messages, None without any."""
+        conversation = self._state.topic(topic).current
+
+        def running() -> bool:
+            return any(message.conversation_id == conversation.id for message in self._taken)
+
+        waiting = [message for message in self.queue if message.conversation_id == conversation.id]
+        self.queue = [message for message in self.queue if message.conversation_id != conversation.id]
+        messages = [identifier for message in waiting for identifier in message.ids]
+        only_waiting = bool(waiting) and not running()
+        if running():
+            self._stop_requested = True
+            if self.current is not None:
+                await self.current.stop()
+            while running():
+                await asyncio.sleep(0.05)
+        turns: set[str] = set()
+        for turn, shown in reversed(list(self._state.shown.items())):
+            if only_waiting or shown.conversation_id != conversation.id:
+                continue
+            if turns and not set(messages) & set(shown.messages):
+                break  # the same messages can have had several turns: a failure, then a retry
+            turns.add(turn)
+            messages += self._state.shown.pop(turn).messages
+        if turns:
+            self._delivery.cancel(turns)
+            self._history.forget(turns, conversation.id)
+            conversation.sessions.clear()  # the next message opens new ones, with the exchanges that are left
+            conversation.last_messages = []
+        if not self._history.conversation(conversation.id):
+            conversation.title = ""
+        self._save_pending()
+        return list(dict.fromkeys(messages)) if turns or waiting else None
+
     async def shutdown(self) -> None:
         for task in (self._worker, *self._tasks):
             if task is not None and not task.done():
@@ -240,21 +291,26 @@ class Engine:
         def prompt() -> str:
             if messages[0].as_is:
                 return text
-            return "\n\n".join([*self._context(backend.name, conversation), text, *self._joined_texts])
+            name = [prompts.NAME_TOPIC] if self._state.topic(topic).unnamed else []
+            return "\n\n".join([*self._context(backend.name, conversation), *name, text, *self._joined_texts])
 
         turn = self._turn(backend, topic, prompt, self._state.model_for(backend.name),
                           session.id if session else None)
         turn.in_chat = True
         turn.conversation_id = conversation.id
+        self._state.begin_turn(turn.id, conversation.id)
         turn.on_session = on_session
         turn.take_messages = lambda: self._join_after_pause(turn)
         turn.on_ready = lambda: self._offer_waiting(turn)
         turn.stopped = self._stop_requested
         self.current = turn
         last_id = messages[-1].message_id
-        async with live_view(self._telegram, turn, self._state.verbose, last_id):
+        async with live_view(self._telegram, turn, self._state.verbose, last_id) as live:
             await self._execute(turn)
         self.current = None
+        self._state.track(turn.id, [*(identifier for message in messages for identifier in message.ids), *live])
+        if turn.ok and self._state.topic(topic).unnamed:
+            self._name_topic(turn, conversation.title)
         if turn.ok and backend.name in conversation.sessions:
             # What the agent read or wrote during the turn is known to it.
             current = conversation.sessions[backend.name]
@@ -268,6 +324,15 @@ class Engine:
         spoke = any(message.voices for message in messages)
         await self._report(turn, messages, spoken=self._config.voice.replies == "always"
                            or (self._config.voice.replies == "mirror" and spoke))
+
+    def _name_topic(self, turn: Turn, default: str) -> None:
+        """Take the name out of the answer."""
+        assert turn.run.result is not None
+        name = _TOPIC_NAME.search(turn.run.result.text)
+        if name:
+            turn.run.result.text = turn.run.result.text[:name.start()]
+        self._state.topic(turn.topic).unnamed = False
+        self.spawn(self._telegram.rename_topic(turn.topic, (name[1] if name else default)[:60]))
 
     def _turn(self, backend: Backend, topic: int, prompt: Callable[[], str], model: str | None,
               session: str | None = None, fork: bool = False) -> Turn:
@@ -327,7 +392,7 @@ class Engine:
         if turn.ok or turn.text:
             answer = turn.text if turn.ok else f"{turn.text}\n[interrupted]"
             self._history.append(Exchange(time.time(), kind, turn.topic, turn.backend.name, user, answer,
-                                          turn.conversation_id, typed or {}))
+                                          turn.conversation_id, typed or {}, turn.id))
 
     async def _report(self, turn: Turn, messages: list[Message], spoken: bool = False) -> None:
         reply_to = messages[-1].message_id if messages else None
@@ -336,7 +401,7 @@ class Engine:
             if messages is self._taken:
                 self._state.pending = list(self.queue)
             hint = self._init_hint() if messages is self._taken else ""
-            self._delivery.answer(turn.topic, text, reply_to, spoken, hint)
+            self._delivery.answer(turn.topic, text, reply_to, spoken, hint, turn.id)
             if messages is self._taken:
                 self._taken = []
         elif turn.stopped:

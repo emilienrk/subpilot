@@ -33,6 +33,12 @@ class Task:
     last_result: str = ""
     delivery: str = ""
     command: str = ""  # a shell command to run instead of waking an agent with `prompt`
+    ring: bool | None = None  # None: see `rings`
+
+    @property
+    def rings(self) -> bool:
+        """The phone rings when it succeeds. It always does for a failure."""
+        return self.ring if self.ring is not None else self.once or bool(self.command)
 
     @property
     def once(self) -> bool:
@@ -69,30 +75,33 @@ class Scheduler:
         self._changed = asyncio.Event()
 
     def add(self, name: str, schedule: str, prompt: str = "", backend: str | None = None, topic: int = 0,
-            command: str = "") -> Task:
+            command: str = "", ring: bool | None = None) -> Task:
         """Raises ValueError when something is missing or the schedule is wrong."""
         prompt, command = prompt.strip(), command.strip()
         if not name.strip() or bool(prompt) == bool(command):
             raise ValueError("a task needs a name, and either a prompt or a command")
         task = Task(secrets.token_hex(3), name.strip(), schedule.strip(), prompt,
-                    next_time(schedule, self._tz, time.time()), backend, topic, command=command)
+                    next_time(schedule, self._tz, time.time()), backend, topic, command=command, ring=ring)
         self.tasks.append(task)
         self._save()
         return task
 
-    def update(self, task: Task, schedule: str = "", prompt: str = "", command: str = "") -> None:
+    def update(self, task: Task, schedule: str = "", prompt: str = "", command: str = "",
+               ring: bool | None = None) -> None:
         """Change what is given. A prompt replaces a command, and the reverse. Raises ValueError."""
         schedule, prompt, command = schedule.strip(), prompt.strip(), command.strip()
         if task.builtin:
             raise ValueError(f"{task.name} is built in: change it in config.yaml")
-        if (prompt and command) or not (schedule or prompt or command):
-            raise ValueError("give a new schedule, or either a prompt or a command")
+        if (prompt and command) or not (schedule or prompt or command or ring is not None):
+            raise ValueError("give a new schedule or ring, or either a prompt or a command")
         if schedule:
             next_run = next_time(schedule, self._tz, time.time())
             task.schedule = schedule
             task.next_run = None if task.next_run is None else next_run
         if prompt or command:
             task.prompt, task.command = prompt, command
+        if ring is not None:
+            task.ring = ring
         self._save()
 
     def set_builtin(self, identifier: str, name: str, schedule: str, enabled: bool) -> None:

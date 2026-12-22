@@ -11,7 +11,7 @@ import pytest
 from subpilot import cli, cron, setup, uninstall
 from subpilot.config import ConfigError, load, load_env, require_telegram
 from subpilot.daemon import AlreadyRunning, Lock
-from subpilot.markdown import split, to_html
+from subpilot.markdown import needs_rich, split, to_html, to_rich_html
 from subpilot.paths import Paths
 from subpilot.telegram import Telegram
 
@@ -113,6 +113,25 @@ def test_cron_that_never_comes() -> None:
     ("| a | b |\n|---|---|", "<pre><code>| a | b |\n|---|---|</code></pre>"), ("**[x](https://y)**", '<b><a href="https://y">x</a></b>')])
 def test_markdown(text: str, html: str) -> None:
     assert to_html(text) == html
+
+
+@pytest.mark.parametrize(("text", "html"), [
+    ("# A **b**\n\none\n  - two\n\n---", "<h1>A <b>b</b></h1><p>one<br>&nbsp;&nbsp;• two</p><hr/>"),
+    ("| a | b |\n|:-:|---|\n| `x` \\| y |\n| 1 | 2 | 3 |", '<table bordered><tr><th align="center">a</th><th align="left">b</th></tr>'
+     '<tr><td align="center"><code>x</code> | y</td><td align="left"></td></tr>'
+     '<tr><td align="center">1</td><td align="left">2</td></tr></table>'),
+    ("<details>\n<summary>More & more</summary>\n\n> q\n> r\n</details>",
+     "<details><summary>More &amp; more</summary><blockquote>q<br>r</blockquote></details>"),
+    ("```sh\n# a\n\n$x < 1\n```\n$5 <b>", '<pre><code class="language-sh"># a\n\n$x &lt; 1</code></pre><p>$5 &lt;b&gt;</p>')])
+def test_rich_markdown(text: str, html: str) -> None:
+    assert to_rich_html(text) == html
+
+
+@pytest.mark.parametrize(("text", "rich"), [
+    ("**bold**\n- list", False), ("```sh\n# comment\n```", False), ("a | b", False), ("intro\n## Title", True),
+    ("| a |\n|---|", True), ("<details><summary>s</summary>", True), ("x" * 4000, True)])
+def test_only_what_needs_it_is_rich(text: str, rich: bool) -> None:
+    assert needs_rich(text) is rich
 
 
 def test_split_keeps_code_blocks_whole() -> None:

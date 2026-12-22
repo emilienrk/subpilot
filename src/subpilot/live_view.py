@@ -29,9 +29,11 @@ async def typing(telegram: Telegram, topic: int) -> AsyncIterator[None]:
 
 
 @contextlib.asynccontextmanager
-async def live_view(telegram: Telegram, turn: Turn, enabled: bool, reply_to: int | None) -> AsyncIterator[None]:
+async def live_view(telegram: Telegram, turn: Turn, enabled: bool,
+                    reply_to: int | None) -> AsyncIterator[list[int]]:
+    """Yields the ids of the message it edits, if any."""
     if not enabled:
-        yield
+        yield []
         return
     message_id = (await telegram.send(turn.topic, _render(turn), reply_to))[0]
 
@@ -46,7 +48,7 @@ async def live_view(telegram: Telegram, turn: Turn, enabled: bool, reply_to: int
 
     task = asyncio.create_task(refresh())
     try:
-        yield
+        yield [message_id]
     finally:
         task.cancel()
         with contextlib.suppress(TelegramError):

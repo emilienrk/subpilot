@@ -36,6 +36,8 @@ TOOLS: list[dict[str, Any]] = [
                             "workspace, 10 minutes at most (create, update)"},
                 "agent": {"type": "string", "enum": ["claude", "agy", "opencode", "codex"],
                           "description": "Only if the user wants a given agent (create)"},
+                "ring": {"type": "boolean", "description": "Whether the phone rings for a result. By default, only for "
+                         "one-off tasks and commands: set it for a recurring reminder or alert (create, update)"},
                 "id": {"type": "string", "description": "The task's id, from list (every other action)"},
             },
             "required": ["action"],

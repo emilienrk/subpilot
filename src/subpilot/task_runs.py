@@ -89,7 +89,7 @@ class TaskRuns:
         if code != 0:
             output = f"❌ Task “{task.name}” {task.last_result}\n{(errors or output)[-_ERROR_CHARS:]}".strip()
         if output not in ("", SILENT):
-            task.delivery = self._delivery.answer(task.topic, output)
+            task.delivery = self._delivery.answer(task.topic, output, silent=code == 0 and not task.rings)
 
     async def _run_prompt(self, task: Task) -> None:
         prompt = prompts.TASK.format(name=task.name, schedule=task.schedule, prompt=task.prompt)
@@ -116,7 +116,7 @@ class TaskRuns:
             text = f"🛑 Task “{task.name}” stopped."
         else:
             text = f"Task “{task.name}”\n{answer.notice}\n{self._engine.failure_text(turn)}"
-        task.delivery = self._delivery.answer(task.topic, text)
+        task.delivery = self._delivery.answer(task.topic, text, silent=turn.ok and not task.rings)
 
     # ── cards ──
 
@@ -170,6 +170,10 @@ class TaskRuns:
                 self.scheduler.pause(task)
             return self._card(task)
 
+        async def mute() -> Card:
+            self.scheduler.update(task, ring=not task.rings)
+            return self._card(task)
+
         async def delete() -> Card:
             self.scheduler.delete(task)
             return Card(f"🗑 Task deleted: {task.name}")
@@ -181,7 +185,8 @@ class TaskRuns:
         rows = [[*first, *([] if task.builtin else [Button("Delete", delete)]), Button("OK", keep)]]
         if full:
             rows.insert(0, [self._run_button(task, text, "Run now"),
-                            Button("Resume" if task.next_run is None else "Pause", toggle)])
+                            Button("Resume" if task.next_run is None else "Pause", toggle),
+                            *([] if task.builtin else [Button("Mute" if task.rings else "Unmute", mute)])])
         return Card(text, rows)
 
     def _agent_card(self, task: Task, heading: str, full: bool) -> Card:

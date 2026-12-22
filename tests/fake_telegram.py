@@ -19,6 +19,8 @@ class FakeTelegram(httpx.AsyncBaseTransport):
         self.messages: dict[int, dict[str, Any]] = {}  # what the chat shows, by message id
         self.files: dict[str, bytes] = {}
         self.refuse_html = False
+        self.refuse_rich = False
+        self.refuse_delete = False
         self.server_errors = 0  # how many messages to fail
         self._updates: list[dict[str, Any]] = []
         self._next_id = 100
@@ -40,6 +42,10 @@ class FakeTelegram(httpx.AsyncBaseTransport):
             message |= {"message_thread_id": topic, "is_topic_message": True}
         self.push("message", message)
         return int(message["message_id"])
+
+    def correct(self, message_id: int, text: str) -> None:
+        self.push("edited_message", {"message_id": message_id, "from": {"id": USER}, "text": text,
+                                     "chat": {"id": USER, "type": "private"}})
 
     def file(self, content: bytes, name: str | None = None) -> dict[str, Any]:
         identifier = f"f{len(self.files)}"
@@ -67,7 +73,7 @@ class FakeTelegram(httpx.AsyncBaseTransport):
         return [button["text"] for message_id in self.messages for button in self.buttons(message_id)]
 
     def texts(self, topic: int | None = None) -> list[str]:
-        return [re.sub(r"<[^>]+>", "", message["text"]) for message in self.messages.values()
+        return [re.sub(r"<[^>]+>", "", message["text"]) for message in list(self.messages.values())
                 if "text" in message and topic in (None, int(message.get("message_thread_id", 0)))]
 
     def sent(self, method: str) -> list[dict[str, Any]]:
@@ -88,6 +94,8 @@ class FakeTelegram(httpx.AsyncBaseTransport):
             return httpx.Response(502, json={"ok": False, "error_code": 502, "description": "Bad Gateway"})
         if self.refuse_html and params.get("parse_mode") == "HTML":
             return httpx.Response(400, json={"ok": False, "description": "Bad Request: can't parse entities"})
+        if (self.refuse_rich and method == "sendRichMessage") or (self.refuse_delete and method == "deleteMessages"):
+            return httpx.Response(400, json={"ok": False, "description": "Bad Request: refused"})
         return self._reply(request, self._act(method, params))
 
     def _reply(self, request: httpx.Request, result: Any) -> httpx.Response:
@@ -110,11 +118,16 @@ class FakeTelegram(httpx.AsyncBaseTransport):
         if method.startswith("send") and method != "sendChatAction":
             self._next_id += 1
             self.messages[self._next_id] = params
+            if method == "sendRichMessage":
+                params["text"] = params["rich_message"]["html"].replace("<br>", "\n")
             return {"message_id": self._next_id}
         if method == "editMessageText":
             self.messages[params["message_id"]] |= {"text": params["text"], "reply_markup": params["reply_markup"]}
         if method == "editMessageReplyMarkup" and params["message_id"] in self.messages:
             self.messages[params["message_id"]]["reply_markup"] = None
+        if method == "deleteMessages":
+            for message_id in params["message_ids"]:
+                self.messages.pop(message_id, None)
         return True
 
 

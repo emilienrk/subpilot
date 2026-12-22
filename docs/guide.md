@@ -37,7 +37,12 @@ are listed and the chosen level is unavailable or unset, subpilot uses medium wh
 - A conversation is shared by all the agents. The one you switch to receives the messages that it missed, without a summary. When
   they are too long, it gets the latest ones and a file with the whole conversation.
 - A conversation goes on until you send `/new`. `/conv` brings back one of the last ten.
-- With Telegram topics, each topic has its own conversation.
+- With Telegram topics, each topic has its own conversation. A topic that you create without a name gets one from the first answer.
+- Edit a message while it waits or while the agent works on it, and the agent gets the correction. Once answered, editing changes
+  nothing.
+- `/undo` erases the last exchange: its messages in Telegram, and what subpilot kept of it. The agent starts a new session with the
+  exchanges that are left. What it did, such as a changed file, stays done, and the agent's own logs are not touched. Telegram
+  does not tell bots about the messages that you delete yourself, and does not let them delete messages older than 48 hours.
 - `/context` shows the active agent's context in this topic without asking the model. It uses Codex's last
   recorded request, opencode's session measurement, or an estimate from the last model step (including Claude
   and Antigravity). The bar shows the percentage used, with free tokens below. Without a window size, only
@@ -58,6 +63,8 @@ Ask in your own words: "every Monday at 9, list my meetings". A card shows the t
 - When no judgment is needed, ask for a script: "every hour, warn me when the disk is over 90 % full, with a script". It
   runs without an agent and uses no quota. You get what it prints, nothing when it prints nothing, and its error when it fails.
   It has 10 minutes at most.
+- The answer of a recurring task arrives without ringing. Failures, one-off tasks and scripts ring. Change it with **Mute** and
+  **Unmute** in `/tasks`, or ask for "a reminder that rings".
 - `fallback` names the agent and the model that take over when the chosen one has no quota left or does not answer.
 
 ## Memory

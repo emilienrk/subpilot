@@ -20,6 +20,7 @@ class Exchange:
     answer: str
     conversation_id: str = ""
     typed: dict[str, str] = field(default_factory=dict)
+    turn: str = ""
 
 
 class History:
@@ -30,6 +31,16 @@ class History:
         self._path.touch(mode=0o600)
         with self._path.open("a", encoding="utf-8") as file:
             file.write(json.dumps(asdict(exchange), ensure_ascii=False) + "\n")
+
+    def forget(self, turns: set[str], conversation_id: str) -> None:
+        """Erase these exchanges from the disk."""
+        if self._path.exists():
+            lines = self._path.read_text(encoding="utf-8").splitlines(keepends=True)
+            write_atomic(self._path, "".join(line for line in lines if _turn(line) not in turns), 0o600)
+        self._transcript(conversation_id).unlink(missing_ok=True)
+
+    def _transcript(self, conversation_id: str) -> Path:
+        return self._path.parent / "conversations" / f"{conversation_id}.txt"
 
     def _all(self) -> Iterator[Exchange]:
         try:
@@ -53,11 +64,18 @@ class History:
         for index, exchange in enumerate(reversed(unseen)):
             size += len(as_text([exchange])) + (2 if index else 0)
             if size > CONTEXT_CHARS:
-                path = self._path.parent / "conversations" / f"{identifier}.txt"
+                path = self._transcript(identifier)
                 write_atomic(path, as_text(exchanges), 0o600)
                 latest = as_text(unseen[-index:]) if index else ""
                 return f"The beginning is omitted here. The whole conversation is in {path}\n\n{latest}".strip()
         return as_text(unseen)
+
+
+def _turn(line: str) -> str:
+    try:
+        return str(json.loads(line).get("turn"))
+    except (ValueError, AttributeError):
+        return ""
 
 
 def missed_by(backend: str, exchanges: list[Exchange]) -> list[Exchange]:

@@ -65,7 +65,7 @@ class Daemon:
                                  self.task_runs, self.updates, Login(self.telegram, self.buttons, self.questions),
                                  self.review)
         self.intake = Intake(self.telegram, config.user_id, paths.inbox, self._on_message,
-                             self.buttons.press, self.state)
+                             self.buttons.press, self.engine.correct, self.state)
         self._agent_requests: dict[str, Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]] = {
             "task": self._task, "telegram_send": self._telegram_send,
             "ask_user": self._ask_user}
@@ -136,6 +136,9 @@ class Daemon:
                 self.state.save()
                 for raw in messages:
                     self.intake.receive(raw)
+                for update in updates:
+                    if edited := update.get("edited_message"):
+                        self.intake.edited(edited)
 
     async def _housekeeping(self) -> None:
         while True:
@@ -185,9 +188,10 @@ class Daemon:
     async def _telegram_send(self, request: dict[str, Any], agent: str, topic: int) -> dict[str, Any]:
         arguments = request["arguments"]
         if text := str(arguments.get("text") or "").strip():
-            await self.telegram.send(topic, text)
+            self.state.track(str(request.get("run")), await self.telegram.send(topic, text))
         if file := arguments.get("file"):
-            if problem := await self.delivery.file(topic, Path(str(file)).expanduser()):
+            if problem := await self.delivery.file(topic, Path(str(file)).expanduser(),
+                                                    str(request.get("run"))):
                 return {"error": problem}
         elif not text:
             raise ValueError("give a text or a file")
@@ -197,6 +201,7 @@ class Daemon:
         arguments = request["arguments"]
         action = arguments.get("action")
         schedule, prompt, command = (str(arguments.get(key) or "") for key in ("schedule", "prompt", "command"))
+        ring = arguments.get("ring")
         if action == "list":
             lines = [f"{task.id}: {task.name} ({task.schedule}{', paused' if task.next_run is None else ''})\n"
                      f"  {f'command: {task.command}' if task.command else task.prompt}"
@@ -206,7 +211,7 @@ class Daemon:
             backend = arguments.get("agent")
             if backend is not None and backend not in self.engine.installed:
                 raise ValueError(f"{backend} is not installed or enabled")
-            task = self.scheduler.add(str(arguments.get("name") or ""), schedule, prompt, backend, topic, command)
+            task = self.scheduler.add(str(arguments.get("name") or ""), schedule, prompt, backend, topic, command, ring)
             await self.task_runs.announce(task)
             first = f"{datetime.fromtimestamp(task.next_run or 0, self.config.tz):%Y-%m-%d %H:%M %Z}"
             return {"text": f"Task {task.id} created, first run {first}. The user was shown its details."}
@@ -214,7 +219,7 @@ class Daemon:
         if action == "run":
             return {"text": f"{task.name}: " + ("started." if self.scheduler.start(task) else "already running.")}
         if action == "update":
-            self.scheduler.update(task, schedule, prompt, command)
+            self.scheduler.update(task, schedule, prompt, command, ring)
             await self.task_runs.announce(task, "⏰ Task changed")
             return {"text": f"{task.name}: update done. The user was shown its details."}
         change = {"pause": self.scheduler.pause, "resume": self.scheduler.resume, "delete": self.scheduler.delete}

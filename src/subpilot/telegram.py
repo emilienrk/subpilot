@@ -102,12 +102,12 @@ class Telegram:
 
     async def updates(self, offset: int) -> list[dict[str, Any]]:
         return list(await self.call("getUpdates", http_timeout=POLL_S + 15, attempts=1, offset=offset, timeout=POLL_S,
-                                    allowed_updates=["message", "callback_query"]))
+                                    allowed_updates=["message", "edited_message", "callback_query"]))
 
     # ── messages ──
 
     async def send(self, topic: int, text: str, reply_to: int | None = None,
-                   keyboard: Keyboard | None = None) -> list[int]:
+                   keyboard: Keyboard | None = None, silent: bool = False) -> list[int]:
         """Send Markdown, in several messages when it is long; the keyboard goes under the last one."""
         ids = []
         pieces = markdown.split(text)
@@ -115,9 +115,23 @@ class Telegram:
             last = index == len(pieces) - 1
             message = await self._with_fallback(
                 "sendMessage", piece, reply_markup=_markup(keyboard) if last and keyboard else None,
-                **self._target(topic, reply_to if index == 0 else None))
+                **self._target(topic, reply_to if index == 0 else None, silent))
             ids.append(int(message["message_id"]))
         return ids
+
+    async def send_rich(self, topic: int, text: str, reply_to: int | None = None, silent: bool = False) -> list[int]:
+        """Send Markdown as one rich message. Raises Refused when it is over Telegram's limits, or not understood."""
+        message = await self.call("sendRichMessage", rich_message={"html": markdown.to_rich_html(text)},
+                                  **self._target(topic, reply_to, silent))
+        return [int(message["message_id"])]
+
+    async def delete(self, message_ids: list[int]) -> None:
+        """Raises Refused for messages older than 48 hours."""
+        for start in range(0, len(message_ids), 100):
+            await self.call("deleteMessages", chat_id=self._chat_id, message_ids=message_ids[start:start + 100])
+
+    async def rename_topic(self, topic: int, name: str) -> None:
+        await self._quietly("editForumTopic", chat_id=self._chat_id, message_thread_id=topic, name=name)
 
     async def edit(self, message_id: int, text: str, keyboard: Keyboard | None = None) -> None:
         """Replace a message's text and buttons (no keyboard removes them)."""
@@ -144,7 +158,7 @@ class Telegram:
     async def remove_keyboard(self, message_id: int) -> None:
         await self._quietly("editMessageReplyMarkup", chat_id=self._chat_id, message_id=message_id)
 
-    async def send_file(self, topic: int, path: Path, reply_to: int | None = None, voice: bool = False) -> None:
+    async def send_file(self, topic: int, path: Path, voice: bool = False, silent: bool = False) -> list[int]:
         """Send a file in its natural form (photo, video, audio), or as a document when Telegram refuses that."""
         size = path.stat().st_size
         if size > _MAX_UPLOAD:
@@ -152,13 +166,14 @@ class Telegram:
         kind = "Voice" if voice else _SENDERS.get(path.suffix.lower(), "Document")
         if kind == "Photo" and size > _MAX_PHOTO:
             kind = "Document"
-        target = self._target(topic, reply_to)
+        target = self._target(topic, None, silent)
         try:
-            await self.call(f"send{kind}", files={kind.lower(): path}, **target)
+            message = await self.call(f"send{kind}", files={kind.lower(): path}, **target)
         except Refused:
             if kind == "Document":
                 raise
-            await self.call("sendDocument", files={"document": path}, **target)
+            message = await self.call("sendDocument", files={"document": path}, **target)
+        return [int(message["message_id"])]
 
     async def typing(self, topic: int) -> None:
         await self._quietly("sendChatAction", action="typing", chat_id=self._chat_id, message_thread_id=topic or None)
@@ -186,11 +201,12 @@ class Telegram:
         """The user wrote this message: until the next one, answers to it need no quote."""
         self._latest[topic] = message_id
 
-    def _target(self, topic: int, reply_to: int | None) -> dict[str, Any]:
+    def _target(self, topic: int, reply_to: int | None, silent: bool) -> dict[str, Any]:
         """Quote the message answered only when the user could not tell which one it is."""
         quote = reply_to and (reply_to in self.always_quote or self._latest.get(topic) != reply_to)
         reply = {"message_id": reply_to, "allow_sending_without_reply": True} if quote else None
-        return {"chat_id": self._chat_id, "message_thread_id": topic or None, "reply_parameters": reply}
+        return {"chat_id": self._chat_id, "message_thread_id": topic or None, "reply_parameters": reply,
+                "disable_notification": silent or None}
 
     async def _quietly(self, method: str, **params: Any) -> None:
         """For what is only comfort: a failure is logged and nothing more."""

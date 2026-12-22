@@ -176,13 +176,14 @@ async def test_retry_only_undelivered_answer(bot: Harness, monkeypatch: pytest.M
     send = bot.daemon.telegram.send
     failed = False
 
-    async def offline(topic: int, text: str, reply_to: int | None = None) -> list[int]:
+    async def offline(topic: int, text: str, reply_to: int | None = None, silent: bool = False) -> list[int]:
         nonlocal failed
         if "last part" in text and not failed:
             failed = True
             raise TelegramError("offline")
         return await send(topic, text, reply_to)
 
+    bot.telegram.refuse_rich = True
     monkeypatch.setattr(bot.daemon.telegram, "send", offline)
     bot.telegram.say("SAY first part\\n" + "x" * 3790 + "\\nlast part")
     await bot.until(lambda: failed)
@@ -241,16 +242,30 @@ async def test_answer_with_files(bot: Harness) -> None:
     assert bot.telegram.sent("sendDocument")[0]["document"] == ("report.pdf", b"x")
 
 
-async def test_long_answers_are_split_and_very_long_ones_attached(bot: Harness) -> None:
+@pytest.mark.parametrize("refused", [False, True])
+async def test_long_answers_are_rich_or_split_and_very_long_ones_attached(bot: Harness, refused: bool) -> None:
     await bot.start()
+    bot.telegram.refuse_rich = refused
     bot.telegram.say("SAY " + "\\n".join(["word " * 20] * 60))
-    await bot.until(lambda: len(bot.telegram.sent("sendMessage")) == 2)
+    await bot.until(lambda: len(bot.telegram.messages) == (2 if refused else 1))
     sent = bot.telegram.sent("sendMessage")
-    assert len(sent) == 2 and all(len(message["text"]) <= 4096 for message in sent)
+    assert len(sent) == (2 if refused else 0) and all(len(message["text"]) <= 4096 for message in sent)
     bot.telegram.say("SAY " + "x" * 20_000)
     await bot.shows("the whole answer is in the attached file")
     await bot.until(lambda: bot.telegram.sent("sendDocument"))
     assert len(bot.telegram.sent("sendDocument")[0]["document"][1]) == 20_000
+
+
+async def test_a_table_is_sent_as_a_rich_message_and_can_be_quoted(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("SAY | a | b |\\n|---|--:|\\n| 1 | **2** |")
+    await bot.shows("a")
+    message, = bot.telegram.sent("sendRichMessage")
+    assert '<td align="right"><b>2</b></td>' in message["rich_message"]["html"] and not bot.telegram.sent("sendMessage")
+    table = {"type": "table", "cells": [[{"text": "a"}, {"text": ["b", {"type": "bold", "text": "c"}]}], [{"text": "1"}, {"text": "2"}]]}
+    bot.telegram.say("why?", reply_to_message={"rich_message": {"blocks": [{"type": "paragraph", "text": "Prices"}, table]}})
+    await bot.shows("ECHO why?")
+    assert '[Replying to: "Prices\na | bc\n1 | 2"]' in bot.calls()[-1]["prompt"]
 
 
 async def test_refused_html_falls_back_to_plain_text(bot: Harness) -> None:

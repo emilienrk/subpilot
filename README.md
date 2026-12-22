@@ -41,7 +41,7 @@ Then, in Telegram: `/login` signs your agents in, `/init` introduces you, and yo
 |---|---|
 | `/backend` `/model` `/effort` | Choose who answers, and how |
 | `/context` `/new` `/conv` | Check context, start a conversation or resume an old one |
-| `/stop` `/retry` `/btw` | Stop, run again, or ask a side question |
+| `/stop` `/retry` `/undo` `/btw` | Stop, run again, erase the last exchange, or ask a side question |
 | `/tasks` `/memory` `/skills` | See and change what it does and knows |
 | `/usage` `/status` `/login` `/update` `/doctor` | Check subscriptions and look after it |
 

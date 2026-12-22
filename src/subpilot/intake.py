@@ -21,13 +21,15 @@ _FILES = ("document", "video", "animation", "audio", "video_note", "sticker")
 
 class Intake:
     def __init__(self, telegram: Telegram, user_id: int, inbox: Path, on_message: Callable[[Message], Awaitable[None]],
-                 on_press: Callable[[str], Awaitable[None]], state: State) -> None:
+                 on_press: Callable[[str], Awaitable[None]], on_edit: Callable[[int, str], Awaitable[None]],
+                 state: State) -> None:
         self._state = state
         self._telegram = telegram
         self._user_id = user_id
         self._inbox = inbox
         self._on_message = on_message
         self._on_press = on_press
+        self._on_edit = on_edit
         self._albums: dict[str, list[dict[str, Any]]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._in_order = asyncio.Lock()
@@ -39,7 +41,29 @@ class Intake:
                 self._spawn(self._press(press))
             return None
         raw = update.get("message")
-        return raw if isinstance(raw, dict) and self._allowed(raw.get("from"), raw.get("chat")) else None
+        if not isinstance(raw, dict) or not self._allowed(raw.get("from"), raw.get("chat")):
+            return None
+        self._notice_topic(raw)
+        return None if any(key.startswith("forum_topic_") for key in raw) else raw
+
+    def _notice_topic(self, raw: dict[str, Any]) -> None:
+        """A topic whose name Telegram chose gets one from its first answer, unless the user names it before."""
+        number = int(raw.get("message_thread_id") or 0)
+        created = raw.get("forum_topic_created") or (raw.get("reply_to_message") or {}).get("forum_topic_created") or {}
+        if created.get("is_name_implicit") and number and number not in self._state.topics:
+            self._state.topic(number).unnamed = True
+        if (raw.get("forum_topic_edited") or {}).get("name") and number in self._state.topics:
+            self._state.topic(number).unnamed = False
+
+    def edited(self, raw: dict[str, Any]) -> None:
+        """Call it after receive() for the messages that came before."""
+        text = raw.get("text") or raw.get("caption") or ""
+        if text and not text.startswith("/") and self._allowed(raw.get("from"), raw.get("chat")):
+            self._spawn(self._edited(raw["message_id"], text))
+
+    async def _edited(self, message_id: int, text: str) -> None:
+        async with self._in_order:
+            await self._on_edit(message_id, text)
 
     def drop_repeated(self) -> Iterator[tuple[int, str]]:
         """Forget the messages and albums interrupted twice: yields the topic and the text of each.
@@ -119,7 +143,7 @@ class Intake:
         first = parts[0]
         texts = [part.get("text") or part.get("caption") or _other_content(part) for part in parts]
         message = Message(_topic(first), first.get("message_id"), "\n".join(text for text in texts if text),
-                          quoted=_quoted(first))
+                          quoted=_quoted(first), album=[part["message_id"] for part in parts[1:]])
         message.typed = (not message.text.startswith("/") and not any(p.get("forward_origin") for p in parts)
                          and any(p.get("text") or p.get("caption") for p in parts))
         for part in parts:
@@ -155,11 +179,26 @@ def _topic(raw: dict[str, Any]) -> int:
 
 def _quoted(raw: dict[str, Any]) -> str:
     original = raw.get("reply_to_message") or {}
-    text = (raw.get("quote") or {}).get("text") or original.get("text") or original.get("caption") or ""
+    text = (raw.get("quote") or {}).get("text") or original.get("text") or original.get("caption") or _rich_text(
+        original.get("rich_message") or {})
     return text if len(text) <= _QUOTE_CHARS else text[:_QUOTE_CHARS] + "…"
 
 
+def _rich_text(node: Any) -> str:
+    """The text of a rich message, of one of its blocks, or of a formatted text."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "".join(map(_rich_text, node))
+    table = "\n".join(" | ".join(map(_rich_text, row)) for row in node.get("cells", ()))
+    nested = "\n".join(map(_rich_text, (*node.get("items", ()), *node.get("blocks", ()))))
+    return "\n".join(part for part in (_rich_text(node.get("summary", "")), _rich_text(node.get("text", "")), table,
+                                       nested) if part)
+
+
 def _other_content(raw: dict[str, Any]) -> str:
+    if rich := raw.get("rich_message"):
+        return _rich_text(rich)
     if location := raw.get("location"):
         return f"Location: {location.get('latitude')}, {location.get('longitude')}"
     if contact := raw.get("contact"):

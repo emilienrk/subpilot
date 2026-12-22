@@ -14,6 +14,7 @@ from .memory import Change
 from .usage import Context
 
 PAST_CONVERSATIONS = 10
+_SHOWN_TURNS = 200
 
 
 @dataclass
@@ -25,6 +26,9 @@ class Answer:
     speech: str
     audio: str = ""
     hint: str = ""
+    turn: str = ""  # the chat turn it answers
+    silent: bool = False  # the phone does not ring
+    rich: bool = False
     id: str = field(default_factory=lambda: secrets.token_hex(8))
 
 
@@ -40,6 +44,18 @@ class Message:
     as_is: bool = False  # a command for the CLI: sent alone, with nothing around it
     typed: bool = False
     conversation_id: str = ""
+    album: list[int] = field(default_factory=list)  # the ids of its other messages
+
+    @property
+    def ids(self) -> list[int]:
+        return [*([self.message_id] if self.message_id else []), *self.album]
+
+
+@dataclass
+class Shown:
+    """The messages of one chat turn in Telegram, both sides, for /undo."""
+    conversation_id: str
+    messages: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -81,6 +97,7 @@ class Conversation:
 class Topic:
     current: Conversation = field(default_factory=Conversation)
     past: list[Conversation] = field(default_factory=list)
+    unnamed: bool = False  # the user gave it no name: the next answer does
 
     def conversation(self, identifier: str) -> Conversation:
         for conversation in (self.current, *self.past):
@@ -101,7 +118,8 @@ class Topic:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Topic":
-        return cls(Conversation.from_dict(data["current"]), [Conversation.from_dict(past) for past in data["past"]])
+        return cls(Conversation.from_dict(data["current"]), [Conversation.from_dict(past) for past in data["past"]],
+                   data.get("unnamed", False))
 
 
 class State:
@@ -121,6 +139,7 @@ class State:
         self.pending = [Message(**message) for message in data.get("pending", [])]  # running or queued
         self.incoming: list[dict[str, Any]] = data.get("incoming", [])
         self.outbox = [Answer(**answer) for answer in data.get("outbox", [])]
+        self.shown = {turn: Shown(**shown) for turn, shown in data.get("shown", {}).items()}
         self.keyboards: list[int] = data.get("keyboards", [])  # messages whose buttons are still shown
         self.update_offset: int = data.get("update_offset", 0)
         self.memory_changes = [Change(**change) for change in data.get("memory_changes", [])]
@@ -137,6 +156,7 @@ class State:
         data["memory_changes"] = [asdict(change) for change in self.memory_changes]
         data["pending"] = [asdict(message) for message in self.pending]
         data["outbox"] = [asdict(answer) for answer in self.outbox]
+        data["shown"] = {turn: asdict(shown) for turn, shown in self.shown.items()}
         data["notices"] = [asdict(notice) for notice in self.notices]
         data["interrupted"] = [asdict(message) for message in self.interrupted]
         write_json(self._path, data)
@@ -146,6 +166,15 @@ class State:
         album = next((raw.get("media_group_id") for raw in self.incoming if raw["message_id"] == message_id), None)
         self.incoming = [raw for raw in self.incoming if raw["message_id"] != message_id
                          and (album is None or raw.get("media_group_id") != album)]
+
+    def begin_turn(self, turn: str, conversation_id: str) -> None:
+        self.shown[turn] = Shown(conversation_id)
+        self.shown = dict(list(self.shown.items())[-_SHOWN_TURNS:])
+
+    def track(self, turn: str, message_ids: list[int]) -> None:
+        """Remember the Telegram messages of a chat turn. Those of any other turn are ignored."""
+        if turn in self.shown:
+            self.shown[turn].messages += message_ids
 
     def topic(self, number: int) -> Topic:
         return self.topics.setdefault(number, Topic())

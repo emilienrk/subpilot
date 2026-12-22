@@ -41,7 +41,7 @@ class Delivery:
         return any(answer.id == identifier for answer in self._state.outbox)
 
     def answer(self, topic: int, text: str, reply_to: int | None = None, spoken: bool = False,
-               hint: str = "") -> str:
+               hint: str = "", turn: str = "", silent: bool = False) -> str:
         body, files = split_media(text)
         shown = body
         if len(body) > _LONG_ANSWER:
@@ -51,12 +51,19 @@ class Delivery:
             shown = f"{body[:_PREVIEW]}\n\n[…the whole answer is in the attached file]"
         if not shown and not files:
             shown = "(empty answer)"
-        answer = Answer(topic, markdown.split(shown), [str(p) for p in files], reply_to, body if spoken else "",
-                        hint=hint)
+        rich = markdown.needs_rich(shown)
+        answer = Answer(topic, [shown] if rich else markdown.split(shown), [str(p) for p in files], reply_to,
+                        body if spoken else "", hint=hint, turn=turn, silent=silent, rich=rich)
         self._state.outbox.append(answer)
         self._state.save()
         self._ready.set()
         return answer.id
+
+    def cancel(self, turns: set[str]) -> None:
+        """Send nothing more of the answers of these turns."""
+        for answer in self._state.outbox:
+            if answer.turn in turns:  # emptied and not removed: the loop may be sending it
+                answer.texts, answer.files, answer.speech, answer.audio, answer.hint = [], [], "", "", ""
 
     async def loop(self) -> None:
         while True:
@@ -77,11 +84,17 @@ class Delivery:
 
     async def _send(self, answer: Answer) -> None:
         while answer.texts:
+            send = self._telegram.send_rich if answer.rich else self._telegram.send
             try:
-                await self._telegram.send(answer.topic, answer.texts[0], answer.reply_to)
+                self._state.track(answer.turn, await send(answer.topic, answer.texts[0], answer.reply_to,
+                                                          silent=answer.silent))
             except Refused as error:
+                if answer.rich:
+                    logger.info("rich message refused, sent as plain ones: %s", error)
+                    answer.rich, answer.texts = False, markdown.split("".join(answer.texts))
+                    continue
                 self._warn(answer, f"Message not sent: {error}")
-            answer.texts.pop(0)
+            del answer.texts[:1]
             answer.reply_to = None
             self._state.save()
         while answer.files:
@@ -89,10 +102,10 @@ class Delivery:
             try:
                 if not file.is_file():
                     raise Refused(f"{file} does not exist")
-                await self._telegram.send_file(answer.topic, file)
+                self._state.track(answer.turn, await self._telegram.send_file(answer.topic, file, silent=answer.silent))
             except (Refused, OSError) as error:
                 self._warn(answer, f"File not sent: {error}")
-            answer.files.pop(0)
+            del answer.files[:1]
             self._state.save()
         if answer.speech:
             audio = await voice.speak(answer.speech, self._config.voice.name, self._paths.out)
@@ -101,7 +114,8 @@ class Delivery:
             self._state.save()
         if answer.audio:
             try:
-                await self._telegram.send_file(answer.topic, Path(answer.audio), voice=True)
+                self._state.track(answer.turn, await self._telegram.send_file(answer.topic, Path(answer.audio),
+                                                                              voice=True, silent=answer.silent))
             except (Refused, OSError) as error:
                 self._warn(answer, f"Voice not sent: {error}")
             answer.audio = ""
@@ -117,12 +131,12 @@ class Delivery:
         if not answer.texts or not answer.texts[0].startswith("⚠️ Message not sent:"):
             self.answer(answer.topic, f"⚠️ {problem}")
 
-    async def file(self, topic: int, file: Path) -> str:
+    async def file(self, topic: int, file: Path, turn: str) -> str:
         """Send one file. A failure is told to the user, and returned."""
         try:
             if not file.is_file():
                 raise TelegramError(f"{file} does not exist")
-            await self._telegram.send_file(topic, file)
+            self._state.track(turn, await self._telegram.send_file(topic, file))
         except (TelegramError, OSError) as error:
             await self._telegram.send(topic, f"⚠️ File not sent: {error}")
             return str(error)

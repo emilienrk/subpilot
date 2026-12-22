@@ -17,7 +17,7 @@ from .paths import Paths
 from .review import MemoryReview
 from .state import Message, State
 from .task_runs import TaskRuns
-from .telegram import Telegram
+from .telegram import Refused, Telegram
 from .updates import Updates
 from .usage import quota
 from .workspace import Workspace
@@ -57,6 +57,7 @@ class Commands:
             "conv": ("Go back to an earlier conversation", self._conv),
             "stop": ("Stop the running turn", self._stop),
             "retry": ("Run the last message again", self._retry),
+            "undo": ("Erase the last exchange, for you and the agent", self._undo),
             "btw": ("Ask a side question", self._btw),
             "tasks": ("Scheduled tasks", self._tasks),
             "memory": ("See shared memory and undo individual changes", self._memory),
@@ -149,6 +150,17 @@ class Commands:
 
     async def _stop(self, message: Message, arguments: str) -> None:
         await self._say(message, await self._engine.stop())
+
+    async def _undo(self, message: Message, arguments: str) -> None:
+        messages = await self._engine.undo(message.topic)
+        if messages is None:
+            await self._say(message, "There is nothing to undo here.")
+            return
+        try:
+            await self._telegram.delete([*messages, *message.ids])
+        except Refused:
+            await self._say(message, "↩️ The agent forgot the last exchange. Telegram keeps the messages: a bot "
+                                     "can only delete those of the last 48 hours.")
 
     # ── conversations ──
 
