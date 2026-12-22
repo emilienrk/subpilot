@@ -126,6 +126,8 @@ class Updates:
         if "INVOCATION_ID" not in os.environ:  # set by systemd
             await self._telegram.send(0, "Restart subpilot to use the new version.")
             return
+        while self._engine.busy or self._engine.scripts:
+            await asyncio.sleep(_IDLE_CHECK_S)
         self._state.restart_notice = "✅ subpilot restarted on its new version."
         self._state.save()
         await capture(["systemctl", "--user", "--no-block", "restart", SERVICE])

@@ -71,8 +71,20 @@ class TaskRuns:
     async def _run_command(self, task: Task) -> None:
         """No agent: what the command prints is sent as it is, and nothing when it prints nothing."""
         self.scheduler.begin(task, "script")
-        code, output, errors = await capture_both(["bash", "-c", task.command], agent_environment(self._config),
-                                                  self._workspace, _COMMAND_TIMEOUT_S)
+        script = asyncio.create_task(capture_both(["bash", "-c", task.command], agent_environment(self._config),
+                                                  self._workspace, _COMMAND_TIMEOUT_S))
+        self._engine.scripts.add(script)
+        try:
+            code, output, errors = await script
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is None or current.cancelling():  # a shutdown: the next start reports the interruption
+                raise
+            task.last_result = "stopped"
+            task.delivery = self._delivery.answer(task.topic, f"🛑 Task “{task.name}” stopped.")
+            return
+        finally:
+            self._engine.scripts.discard(script)
         task.last_result = "succeeded" if code == 0 else f"failed (exit code {code})"
         if code != 0:
             output = f"❌ Task “{task.name}” {task.last_result}\n{(errors or output)[-_ERROR_CHARS:]}".strip()

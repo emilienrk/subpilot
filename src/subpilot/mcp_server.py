@@ -21,7 +21,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Scheduled tasks. With a prompt, each run wakes an agent in a new conversation, and its answer "
                        "is sent to the user on Telegram: the prompt must stand on its own. With a command, each run is "
                        "a shell command without any agent or quota: what it prints is sent as it is, nothing when it "
-                       "prints nothing, and its stderr when it fails. Prefer a command when no judgment is needed.",
+                       "prints nothing, and its stderr when it fails. The output is shown as Markdown: put aligned "
+                       "columns and raw text between ``` lines. Prefer a command when no judgment is needed.",
         "inputSchema": {
             "type": "object",
             "properties": {

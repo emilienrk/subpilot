@@ -67,6 +67,7 @@ class Engine:
         self._send_lock = asyncio.Lock()
         self._background_lock = asyncio.Lock()
         self.turns: dict[str, Turn] = {}  # every running turn, by id
+        self.scripts: set[asyncio.Task[tuple[int, str, str]]] = set()  # the running commands of script tasks
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -196,10 +197,15 @@ class Engine:
         preparing = bool(self._taken) and self.current is None
         self._stop_requested = True
         self._save_pending()
-        chat = [turn for turn in self.turns.values() if turn.in_chat]
-        stopped = chat or ([] if dropped or preparing else list(self.turns.values()))
-        await asyncio.gather(*(turn.stop() for turn in stopped))
+        stopped = [turn for turn in self.turns.values() if turn.in_chat]
+        scripts: list[asyncio.Task[tuple[int, str, str]]] = []
         if not (stopped or dropped or preparing):
+            stopped, scripts = list(self.turns.values()), list(self.scripts)
+        for script in scripts:
+            script.cancel()
+        await asyncio.gather(*(turn.stop() for turn in stopped))
+        await asyncio.gather(*scripts, return_exceptions=True)
+        if not (stopped or scripts or dropped or preparing):
             return "Nothing is running."
         return "🛑 Stopped." + (f" {len(dropped)} queued message(s) dropped." if dropped else "")
 

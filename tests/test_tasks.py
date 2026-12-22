@@ -59,6 +59,51 @@ async def test_script_task(bot: Harness, monkeypatch: pytest.MonkeyPatch, comman
     assert f"script · {result}" in bot.daemon.task_runs.list_card().text
 
 
+async def test_stop_ends_a_script(bot: Harness) -> None:
+    await bot.start()
+    marker = bot.paths.workspace / "survived"
+    task = add(bot, "", command=f"(sleep 1; touch {marker}) & wait")
+    bot.daemon.scheduler.start(task)
+    await bot.until(lambda: bot.daemon.engine.scripts)
+    await asyncio.sleep(0.2)
+    bot.telegram.say("/stop")
+    await bot.shows("🛑 Stopped.")
+    await bot.shows("🛑 Task “Job” stopped.")
+    await bot.until(lambda: not bot.daemon.scheduler._running)
+    assert task.last_result == "stopped" and not bot.daemon.engine.scripts
+    await asyncio.sleep(1)
+    assert not marker.exists()
+
+
+async def test_script_cut_by_a_shutdown_is_reported(bot: Harness) -> None:
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "", command="sleep 30"))
+    await bot.until(lambda: bot.daemon.engine.scripts)
+    await bot.stop()
+    await bot.start()
+    await bot.shows("“Job” was interrupted")
+
+
+async def test_restart_waits_for_a_script(bot: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+
+    async def capture(command: list[str], *_: object, **__: object) -> tuple[int, str]:
+        commands.append(command)
+        return 0, ""
+
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    monkeypatch.setattr(updates, "capture", capture)
+    await bot.start()
+    bot.daemon.scheduler.start(add(bot, "", command="sleep 0.5; echo done"))
+    await bot.until(lambda: bot.daemon.engine.scripts)
+    restart = asyncio.create_task(bot.daemon.updates._restart())
+    await asyncio.sleep(0.2)
+    assert not commands
+    await restart
+    assert "restart" in commands[0]
+    await bot.answers("done")
+
+
 async def test_tasks_saved_before_commands_existed_still_load(bot: Harness) -> None:
     await bot.start()
     task = add(bot, "SAY the news")
