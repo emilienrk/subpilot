@@ -68,9 +68,11 @@ class Intake:
             self._spawn(self._receive([raw]))
         elif album in self._albums:
             self._albums[album].append(raw)
+            return  # answers go to the first message of an album
         else:
             self._albums[album] = [raw]
             self._spawn(self._receive_album(album))
+        self._telegram.heard(_topic(raw), raw["message_id"])
 
     def _allowed(self, sender: dict[str, Any] | None, chat: dict[str, Any] | None) -> bool:
         return (sender is not None and chat is not None and sender.get("id") == self._user_id

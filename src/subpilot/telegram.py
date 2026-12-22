@@ -37,6 +37,8 @@ class Telegram:
     def __init__(self, token: str, chat_id: int, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._token = token
         self._chat_id = chat_id
+        self._latest: dict[int, int] = {}  # the user's last message in each topic
+        self.always_quote: set[int] = set()  # messages answered beside other work
         # httpx logs whole URLs, and ours hold the token.
         logging.getLogger("httpx").setLevel(logging.WARNING)
         logging.getLogger("httpcore").setLevel(logging.WARNING)
@@ -180,8 +182,14 @@ class Telegram:
         except httpx.HTTPError as error:
             raise TelegramError(self._scrub(f"download: {error!r}")) from None
 
+    def heard(self, topic: int, message_id: int) -> None:
+        """The user wrote this message: until the next one, answers to it need no quote."""
+        self._latest[topic] = message_id
+
     def _target(self, topic: int, reply_to: int | None) -> dict[str, Any]:
-        reply = {"message_id": reply_to, "allow_sending_without_reply": True} if reply_to else None
+        """Quote the message answered only when the user could not tell which one it is."""
+        quote = reply_to and (reply_to in self.always_quote or self._latest.get(topic) != reply_to)
+        reply = {"message_id": reply_to, "allow_sending_without_reply": True} if quote else None
         return {"chat_id": self._chat_id, "message_thread_id": topic or None, "reply_parameters": reply}
 
     async def _quietly(self, method: str, **params: Any) -> None:

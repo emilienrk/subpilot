@@ -434,6 +434,8 @@ class Engine:
 
     async def side_question(self, message: Message) -> None:
         """/btw: answered now, in a copy of the conversation when the agent can make one."""
+        if message.message_id:
+            self._telegram.always_quote.add(message.message_id)
         conversation = self._state.topic(message.topic).conversation(message.conversation_id)
         backend = self.backends[self._state.active_backend]
         session = conversation.sessions.get(backend.name) if backend.can_fork else None

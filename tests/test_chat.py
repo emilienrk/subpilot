@@ -396,6 +396,45 @@ async def test_btw_answers_during_the_turn(bot: Harness, agent: str, forks: bool
     assert bot.daemon.engine.current is not None
 
 
+def quoted(bot: Harness, answer: str) -> int | None:
+    message = next(m for m in bot.telegram.messages.values() if answer in m.get("text", ""))
+    return (message.get("reply_parameters") or {}).get("message_id")
+
+
+async def test_only_an_ambiguous_answer_quotes_its_message(bot: Harness) -> None:
+    await bot.start()
+    bot.telegram.say("hello")
+    await bot.shows("ECHO hello")
+    assert quoted(bot, "ECHO hello") is None
+    await bot.idle()
+    bot.mode("claude", "steer")
+    bot.telegram.say("long work")
+    await bot.until(lambda: len(bot.calls()) == 2)
+    bot.mode("claude", "ok")
+    side = bot.telegram.say("/btw which cat?")
+    await bot.answers("ECHO which cat?")
+    assert quoted(bot, "ECHO which cat?") == side
+
+
+async def test_an_answer_overtaken_by_another_message_quotes_its_own(bot: Harness) -> None:
+    await bot.start()
+    telegram = bot.daemon.telegram
+    first, second = bot.telegram.say("/status"), bot.telegram.say("/status")
+    await bot.until(lambda: telegram._latest.get(0) == second)
+    await telegram.send(0, "late answer", first)
+    await telegram.send(0, "fresh answer", second)
+    assert quoted(bot, "late answer") == first
+    assert quoted(bot, "fresh answer") is None
+
+
+async def test_an_album_answered_at_once_is_not_quoted(bot: Harness) -> None:
+    await bot.start()
+    for name in ("a", "b"):
+        bot.telegram.say(caption=name, media_group_id="g", photo=[bot.telegram.file(b"pixels")])
+    await bot.shows("ECHO")
+    assert quoted(bot, "ECHO") is None
+
+
 async def test_verbose_edits_one_message(bot: Harness) -> None:
     bot.mode("claude", "steer")
     await bot.start()
